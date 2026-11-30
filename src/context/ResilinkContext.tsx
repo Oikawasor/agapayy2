@@ -15,6 +15,7 @@ import {
   AlertLevel,
   CommunityUpdate,
   DEPARTMENTS,
+  DeletedIncidentRecord,
   DepartmentId,
   DepartmentMeta,
   DepartmentTask,
@@ -83,6 +84,8 @@ const GUEST_OFFLINE_OUTBOX_KEY = 'resilink_guest_offline_outbox';
 const STAFF_OFFLINE_OUTBOX_KEY = 'resilink_staff_offline_outbox';
 const OFFLINE_CACHE_KEY = 'resilink_offline_cache_v1';
 const AGAPAY_SHELTER_PHOTOS_KEY = 'agapay_shelters_custom_photos_v1';
+const DELETED_INCIDENTS_KEY = 'agapay_deleted_incidents_v1';
+const DELETED_INCIDENT_IDS_KEY = 'agapay_deleted_incident_ids_v1';
 const SYNC_CHANNEL_NAME = 'resilink_sync_channel';
 export const DEVICE_ID_STORAGE_KEY = 'agapay_device_id_v1';
 export const DEVICE_RECEIPTS_STORAGE_KEY = 'agapay_device_receipts_v1';
@@ -572,6 +575,254 @@ function firestoreDocToIncident(
   });
 }
 
+function sanitizeForFirestore<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeForFirestore(item)) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (val === undefined) continue;
+    out[key] = sanitizeForFirestore(val);
+  }
+  return out as T;
+}
+
+function readDeletedIncidentIdsFromStorage(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DELETED_INCIDENT_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map((id) => id.trim())
+      )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeDeletedIncidentIdsToStorage(ids: Iterable<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const unique = Array.from(
+      new Set(
+        Array.from(ids)
+          .filter((id) => typeof id === 'string' && id.trim().length > 0)
+          .map((id) => id.trim())
+      )
+    );
+    window.localStorage.setItem(DELETED_INCIDENT_IDS_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function readDeletedIncidentsFromStorage(): DeletedIncidentRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DELETED_INCIDENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as DeletedIncidentRecord[])
+      .filter((r) => r && typeof r.id === 'string' && typeof r.originalIncidentId === 'string')
+      .map((r) => ({
+        ...r,
+        deletionReason: typeof r.deletionReason === 'string' ? r.deletionReason : '',
+        sourceView: typeof r.sourceView === 'string' && r.sourceView ? r.sourceView : 'disaster_incidents_queue',
+        snapshot: normalizeIncidentRecord(r.snapshot || (r as unknown as Partial<DisasterIncident>)),
+      }))
+      .sort((a, b) => (Date.parse(b.deletedAt) || 0) - (Date.parse(a.deletedAt) || 0));
+  } catch {
+    return [];
+  }
+}
+
+function writeDeletedIncidentsToStorage(records: DeletedIncidentRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const seen = new Set<string>();
+    const deduped: DeletedIncidentRecord[] = [];
+    for (const r of records) {
+      if (!r || !r.id || seen.has(r.id)) continue;
+      seen.add(r.id);
+      deduped.push(r);
+    }
+    deduped.sort((a, b) => (Date.parse(b.deletedAt) || 0) - (Date.parse(a.deletedAt) || 0));
+    window.localStorage.setItem(DELETED_INCIDENTS_KEY, JSON.stringify(deduped));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function getEffectiveDeletedIncidentIdSet(extra?: Iterable<string>): Set<string> {
+  const set = new Set<string>(readDeletedIncidentIdsFromStorage());
+  for (const rec of readDeletedIncidentsFromStorage()) {
+    if (rec.originalIncidentId) {
+      set.add(rec.originalIncidentId);
+    }
+  }
+  if (extra) {
+    for (const id of extra) {
+      if (id) set.add(id);
+    }
+  }
+  return set;
+}
+
+function filterActiveIncidents(
+  incidents: DisasterIncident[],
+  deletedIds?: Set<string>
+): DisasterIncident[] {
+  const effective = deletedIds ?? getEffectiveDeletedIncidentIdSet();
+  return incidents.filter((inc) => {
+    if (!inc || !inc.id) return false;
+    if (effective.has(inc.id)) return false;
+    const maybeDeleted = inc as DisasterIncident & { deleted?: boolean; deletedAt?: string };
+    if (maybeDeleted.deleted === true || typeof maybeDeleted.deletedAt === 'string') return false;
+    return true;
+  });
+}
+
+function deletedIncidentToFirestorePayload(record: DeletedIncidentRecord): Record<string, unknown> {
+  return sanitizeForFirestore({
+    id: record.id,
+    originalIncidentId: record.originalIncidentId,
+    trackingCode: record.trackingCode || record.receiptCode || '',
+    receiptCode: record.receiptCode || record.trackingCode || '',
+    title: record.title || 'Untitled Incident',
+    areaId: record.areaId || '',
+    areaName: record.areaName || '',
+    municipality: record.municipality,
+    category: record.category,
+    alertLevel: record.alertLevel,
+    status: record.status,
+    intakeStatus: record.intakeStatus ?? null,
+    intakeStage: record.intakeStage ?? null,
+    verifiedByStaff: Boolean(record.verifiedByStaff),
+    executiveSignedOff: Boolean(record.executiveSignedOff),
+    executiveSignedOffBy: record.executiveSignedOffBy ?? null,
+    executiveSignedOffAt: record.executiveSignedOffAt ?? null,
+    assignedTeam: record.assignedTeam || '',
+    reporterName: record.reporterName || '',
+    source: record.source || 'citizen',
+    deletedAt: record.deletedAt,
+    deletedBy: record.deletedBy,
+    deletedById: record.deletedById ?? null,
+    deletedByName: record.deletedByName ?? null,
+    deletedByRole: record.deletedByRole ?? null,
+    deletedByDepartment: record.deletedByDepartment ?? null,
+    deletionReason: record.deletionReason || '',
+    sourceView: record.sourceView || 'disaster_incidents_queue',
+    snapshot: record.snapshot,
+    archivedAtServer: serverTimestamp(),
+  });
+}
+
+function firestoreDocToDeletedIncident(
+  docId: string,
+  raw: Record<string, unknown>
+): DeletedIncidentRecord {
+  const rawSnapshot =
+    raw.snapshot && typeof raw.snapshot === 'object'
+      ? (raw.snapshot as Partial<DisasterIncident>)
+      : ({
+          id: String(raw.originalIncidentId ?? docId),
+          trackingCode: String(raw.trackingCode ?? raw.receiptCode ?? ''),
+          title: String(raw.title ?? 'Archived Incident'),
+          areaId: String(raw.areaId ?? ''),
+          areaName: String(raw.areaName ?? ''),
+          municipality: (raw.municipality ?? 'Malvar') as Municipality,
+          category: (raw.category ?? 'Flood') as IncidentCategory,
+          alertLevel: (raw.alertLevel ?? 'Watch') as AlertLevel,
+          status: (raw.status ?? 'Reported') as IncidentStatus,
+          verifiedByStaff: Boolean(raw.verifiedByStaff),
+          assignedTeam: String(raw.assignedTeam ?? ''),
+          updateSharedWithReporter: '',
+          reporterName: String(raw.reporterName ?? 'Community Reporter'),
+          reporterPhone: 'N/A',
+          description: '',
+          lat: 14.045,
+          lng: 121.158,
+          timeline: [],
+          createdAt: firestoreTimestampToIso(raw.deletedAt),
+          updatedAt: firestoreTimestampToIso(raw.deletedAt),
+        } as Partial<DisasterIncident>);
+
+  const originalIncidentId = String(raw.originalIncidentId ?? rawSnapshot.id ?? docId);
+  const snapshot = normalizeIncidentRecord({
+    ...rawSnapshot,
+    id: originalIncidentId,
+  });
+
+  return {
+    id: docId,
+    originalIncidentId,
+    trackingCode: String(raw.trackingCode ?? snapshot.trackingCode ?? ''),
+    receiptCode: String(raw.receiptCode ?? raw.trackingCode ?? snapshot.trackingCode ?? ''),
+    title: String(raw.title ?? snapshot.title ?? 'Archived Incident'),
+    areaId: String(raw.areaId ?? snapshot.areaId ?? ''),
+    areaName: String(raw.areaName ?? snapshot.areaName ?? ''),
+    municipality: (raw.municipality ?? snapshot.municipality ?? 'Malvar') as Municipality,
+    category: (raw.category ?? snapshot.category ?? 'Flood') as IncidentCategory,
+    alertLevel: (raw.alertLevel ?? snapshot.alertLevel ?? 'Watch') as AlertLevel,
+    status: (raw.status ?? snapshot.status ?? 'Reported') as IncidentStatus,
+    intakeStatus:
+      (raw.intakeStatus as DeletedIncidentRecord['intakeStatus']) ?? snapshot.intakeStatus,
+    intakeStage:
+      typeof raw.intakeStage === 'string' ? raw.intakeStage : snapshot.intakeStage,
+    verifiedByStaff:
+      typeof raw.verifiedByStaff === 'boolean'
+        ? raw.verifiedByStaff
+        : Boolean(snapshot.verifiedByStaff),
+    executiveSignedOff:
+      typeof raw.executiveSignedOff === 'boolean'
+        ? raw.executiveSignedOff
+        : Boolean(snapshot.executiveSignedOff),
+    executiveSignedOffBy:
+      typeof raw.executiveSignedOffBy === 'string'
+        ? raw.executiveSignedOffBy
+        : snapshot.executiveSignedOffBy,
+    executiveSignedOffAt:
+      typeof raw.executiveSignedOffAt === 'string'
+        ? raw.executiveSignedOffAt
+        : snapshot.executiveSignedOffAt,
+    assignedTeam: String(raw.assignedTeam ?? snapshot.assignedTeam ?? ''),
+    reporterName:
+      typeof raw.reporterName === 'string' ? raw.reporterName : snapshot.reporterName,
+    source: (raw.source as 'citizen' | 'staff' | undefined) ?? snapshot.source,
+    deletedAt: firestoreTimestampToIso(raw.deletedAt),
+    deletedBy: String(raw.deletedBy ?? raw.deletedByName ?? 'Authorized Staff'),
+    deletedById: typeof raw.deletedById === 'string' ? raw.deletedById : undefined,
+    deletedByName: typeof raw.deletedByName === 'string' ? raw.deletedByName : undefined,
+    deletedByRole: typeof raw.deletedByRole === 'string' ? raw.deletedByRole : undefined,
+    deletedByDepartment:
+      typeof raw.deletedByDepartment === 'string'
+        ? (raw.deletedByDepartment as DepartmentId)
+        : undefined,
+    deletionReason: typeof raw.deletionReason === 'string' ? raw.deletionReason : '',
+    sourceView:
+      typeof raw.sourceView === 'string' && raw.sourceView
+        ? raw.sourceView
+        : 'disaster_incidents_queue',
+    snapshot,
+  };
+}
+
 function notificationToFirestorePayload(
   n: StaffNotification,
   opts: { isCreate?: boolean; alreadyInCloud?: boolean } = {}
@@ -792,7 +1043,10 @@ function readUnifiedIncidentsFromStorage(): DisasterIncident[] | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
-    return parsed.map((inc) => normalizeIncidentRecord(inc as Partial<DisasterIncident>));
+    const normalized = parsed.map((inc) =>
+      normalizeIncidentRecord(inc as Partial<DisasterIncident>)
+    );
+    return filterActiveIncidents(normalized);
   } catch {
     return null;
   }
@@ -801,7 +1055,9 @@ function readUnifiedIncidentsFromStorage(): DisasterIncident[] | null {
 function writeUnifiedIncidentsToStorage(incidents: DisasterIncident[]): void {
   if (typeof window === 'undefined') return;
   try {
-    const normalized = incidents.map((inc) => normalizeIncidentRecord(inc));
+    const normalized = filterActiveIncidents(
+      incidents.map((inc) => normalizeIncidentRecord(inc))
+    );
     window.localStorage.setItem(UNIFIED_INCIDENTS_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore storage quota issues
@@ -935,6 +1191,7 @@ interface PersistedState {
   staffMembers: StaffMember[];
   activeStaffId: string;
   incidents: DisasterIncident[];
+  deletedIncidents: DeletedIncidentRecord[];
   floodStations: FloodStation[];
   registrations: RegistrationRequest[];
   households: Household[];
@@ -964,6 +1221,7 @@ function getDefaultState(): PersistedState {
     staffMembers: INITIAL_STAFF,
     activeStaffId: INITIAL_STAFF[0].id,
     incidents: INITIAL_INCIDENTS,
+    deletedIncidents: [],
     floodStations: INITIAL_FLOOD_STATIONS,
     registrations: INITIAL_REGISTRATIONS,
     households: INITIAL_HOUSEHOLDS,
@@ -1025,6 +1283,13 @@ function inferNotificationDepartment(
 
 function loadInitialState(): PersistedState {
   const defaults = getDefaultState();
+  const deletedArchiveOnDisk = readDeletedIncidentsFromStorage();
+  const deletedIdSet = getEffectiveDeletedIncidentIdSet(
+    deletedArchiveOnDisk.map((r) => r.originalIncidentId)
+  );
+  if (deletedIdSet.size > 0) {
+    writeDeletedIncidentIdsToStorage(deletedIdSet);
+  }
   const sharedOnDisk = readUnifiedIncidentsFromStorage();
   const notifsOnDisk = readUnifiedNotificationsFromStorage();
   try {
@@ -1032,8 +1297,9 @@ function loadInitialState(): PersistedState {
     if (!raw) {
       const cacheRaw =
         typeof window !== 'undefined' ? window.localStorage.getItem(OFFLINE_CACHE_KEY) : null;
-      const initialIncidents = (sharedOnDisk ?? defaults.incidents).map((inc) =>
-        normalizeIncidentRecord(inc)
+      const initialIncidents = filterActiveIncidents(
+        (sharedOnDisk ?? defaults.incidents).map((inc) => normalizeIncidentRecord(inc)),
+        deletedIdSet
       );
       const initialNotifications = (notifsOnDisk ?? defaults.notifications).map((n) =>
         normalizeNotificationRecord(n)
@@ -1050,6 +1316,7 @@ function loadInitialState(): PersistedState {
         return {
           ...defaults,
           incidents: initialIncidents,
+          deletedIncidents: deletedArchiveOnDisk,
           notifications: initialNotifications,
           evacuationCenters: applyCustomPhotosToCenters(
             Array.isArray(cached.evacuationCenters) && cached.evacuationCenters.length > 0
@@ -1074,13 +1341,15 @@ function loadInitialState(): PersistedState {
         ...defaults,
         evacuationCenters: applyCustomPhotosToCenters(defaults.evacuationCenters, localPhotoMap),
         incidents: initialIncidents,
+        deletedIncidents: deletedArchiveOnDisk,
         notifications: initialNotifications,
       };
     }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') {
-      const fallbackIncidents = (sharedOnDisk ?? defaults.incidents).map((inc) =>
-        normalizeIncidentRecord(inc)
+      const fallbackIncidents = filterActiveIncidents(
+        (sharedOnDisk ?? defaults.incidents).map((inc) => normalizeIncidentRecord(inc)),
+        deletedIdSet
       );
       const fallbackNotifs = (notifsOnDisk ?? defaults.notifications).map((n) =>
         normalizeNotificationRecord(n)
@@ -1090,13 +1359,37 @@ function loadInitialState(): PersistedState {
       return {
         ...defaults,
         incidents: fallbackIncidents,
+        deletedIncidents: deletedArchiveOnDisk,
         notifications: fallbackNotifs,
       };
     }
+    const workspaceDeletedArchive = Array.isArray(parsed.deletedIncidents)
+      ? (parsed.deletedIncidents as DeletedIncidentRecord[])
+      : [];
+    const mergedDeletedMap = new Map<string, DeletedIncidentRecord>();
+    [...deletedArchiveOnDisk, ...workspaceDeletedArchive].forEach((r) => {
+      if (r && r.id && !mergedDeletedMap.has(r.id)) {
+        mergedDeletedMap.set(r.id, r);
+        if (r.originalIncidentId) deletedIdSet.add(r.originalIncidentId);
+      }
+    });
+    const mergedDeletedArchive = Array.from(mergedDeletedMap.values()).sort(
+      (a, b) => (Date.parse(b.deletedAt) || 0) - (Date.parse(a.deletedAt) || 0)
+    );
+    if (deletedIdSet.size > 0) {
+      writeDeletedIncidentIdsToStorage(deletedIdSet);
+    }
+    if (mergedDeletedArchive.length > 0 && deletedArchiveOnDisk.length === 0) {
+      writeDeletedIncidentsToStorage(mergedDeletedArchive);
+    }
+
     const workspaceIncidents = (
       Array.isArray(parsed.incidents) ? parsed.incidents : defaults.incidents
     ).map((inc: Partial<DisasterIncident>) => normalizeIncidentRecord(inc));
-    const resolvedIncidents = sharedOnDisk ?? workspaceIncidents;
+    const resolvedIncidents = filterActiveIncidents(
+      sharedOnDisk ?? workspaceIncidents,
+      deletedIdSet
+    );
     if (sharedOnDisk === null) {
       writeUnifiedIncidentsToStorage(resolvedIncidents);
     }
@@ -1111,6 +1404,7 @@ function loadInitialState(): PersistedState {
       ...defaults,
       ...parsed,
       incidents: resolvedIncidents,
+      deletedIncidents: mergedDeletedArchive,
       notifications: resolvedNotifications,
       floodStations: Array.isArray(parsed.floodStations) ? parsed.floodStations : defaults.floodStations,
       registrations: Array.isArray(parsed.registrations) ? parsed.registrations : defaults.registrations,
@@ -1311,7 +1605,10 @@ interface ResilinkContextValue {
 
   // Incidents
   saveIncident: (item: Partial<DisasterIncident>, isPublicCitizen?: boolean) => ActionResult;
-  deleteIncident: (id: string) => void;
+  deleteIncident: (
+    id: string,
+    options?: { deletionReason?: string; sourceView?: string }
+  ) => void;
 
   // Flood stations
   saveFloodStation: (item: Partial<FloodStation>) => ActionResult;
@@ -1477,10 +1774,16 @@ function writeWorkspaceToStorage(nextState: PersistedState, preserveAuthFromDisk
   try {
     const diskIncidents = readUnifiedIncidentsFromStorage();
     const diskNotifs = readUnifiedNotificationsFromStorage();
+    const diskDeleted = readDeletedIncidentsFromStorage();
+    const deletedIds = getEffectiveDeletedIncidentIdSet(
+      diskDeleted.map((r) => r.originalIncidentId)
+    );
     let payloadToSave: PersistedState = {
       ...nextState,
       isAuthenticated: false,
-      incidents: diskIncidents ?? nextState.incidents,
+      incidents: filterActiveIncidents(diskIncidents ?? nextState.incidents, deletedIds),
+      deletedIncidents:
+        diskDeleted.length > 0 ? diskDeleted : nextState.deletedIncidents,
       notifications: diskNotifs ?? nextState.notifications,
     };
     if (preserveAuthFromDisk) {
@@ -1645,15 +1948,24 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const knownCloudNotifIdsRef = useRef<Set<string>>(new Set());
   const knownCloudShelterIdsRef = useRef<Set<string>>(new Set());
   const knownCloudAdvisoryIdsRef = useRef<Set<string>>(new Set());
-  const deletedIncidentIdsRef = useRef<Set<string>>(new Set());
+  const deletedIncidentIdsRef = useRef<Set<string>>(
+    getEffectiveDeletedIncidentIdSet(state.deletedIncidents.map((r) => r.originalIncidentId))
+  );
   const deletedNotifIdsRef = useRef<Set<string>>(new Set());
   const deletedShelterIdsRef = useRef<Set<string>>(new Set());
   const deletedAdvisoryIdsRef = useRef<Set<string>>(new Set());
+
+  const markIncidentIdDeleted = (id: string) => {
+    if (!id) return;
+    deletedIncidentIdsRef.current.add(id);
+    writeDeletedIncidentIdsToStorage(deletedIncidentIdsRef.current);
+  };
 
   const persistIncidentToFirestore = async (
     inc: DisasterIncident,
     opts: { isCreate?: boolean } = {}
   ) => {
+    if (deletedIncidentIdsRef.current.has(inc.id)) return;
     if (!isFirebaseConfigured || !db) return;
     try {
       const alreadyInCloud = knownCloudIncidentIdsRef.current.has(inc.id);
@@ -1668,8 +1980,21 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const persistDeletedIncidentToFirestore = async (record: DeletedIncidentRecord) => {
+    if (!isFirebaseConfigured || !db) return;
+    try {
+      await setDoc(
+        doc(db, 'deleted_incidents', record.id),
+        deletedIncidentToFirestorePayload(record),
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('[RESILINK] Firestore deleted_incidents archive write error:', err);
+    }
+  };
+
   const deleteIncidentFromFirestore = async (id: string) => {
-    deletedIncidentIdsRef.current.add(id);
+    markIncidentIdDeleted(id);
     if (!isFirebaseConfigured || !db) return;
     try {
       await deleteDoc(doc(db, 'resilink_incidents', id));
@@ -1780,14 +2105,25 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsubIncidents = onSnapshot(
       collection(firestore, 'resilink_incidents'),
       (snapshot) => {
+        const deletedIds = getEffectiveDeletedIncidentIdSet(deletedIncidentIdsRef.current);
+        deletedIds.forEach((id) => deletedIncidentIdsRef.current.add(id));
+
         const prevKnown = knownCloudIncidentIdsRef.current;
         const nextKnown = new Set<string>();
         const prevById = new Map(stateRef.current.incidents.map((i) => [i.id, i]));
         const cloudIncidents: DisasterIncident[] = [];
 
         snapshot.docs.forEach((docSnap) => {
-          nextKnown.add(docSnap.id);
           const rawData = docSnap.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>;
+          if (
+            deletedIds.has(docSnap.id) ||
+            rawData.deleted === true ||
+            typeof rawData.deletedAt === 'string'
+          ) {
+            markIncidentIdDeleted(docSnap.id);
+            return;
+          }
+          nextKnown.add(docSnap.id);
           cloudIncidents.push(
             firestoreDocToIncident(docSnap.id, rawData, prevById.get(docSnap.id))
           );
@@ -1810,10 +2146,13 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             (inc) =>
               !nextKnown.has(inc.id) &&
               !removedIds.has(inc.id) &&
-              !deletedIncidentIdsRef.current.has(inc.id) &&
+              !deletedIds.has(inc.id) &&
               (!inc.trackingCode || !cloudCodes.has(inc.trackingCode.toLowerCase()))
           );
-          const merged = [...cloudIncidents, ...retainedLocal].sort((a, b) => {
+          const merged = filterActiveIncidents(
+            [...cloudIncidents, ...retainedLocal],
+            deletedIds
+          ).sort((a, b) => {
             const ta = Date.parse(a.createdAt || a.updatedAt || '');
             const tb = Date.parse(b.createdAt || b.updatedAt || '');
             const safeA = Number.isNaN(ta) ? Date.now() : ta;
@@ -1826,6 +2165,52 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       },
       (err) => {
         console.warn('[RESILINK] Firestore resilink_incidents listener error:', err);
+      }
+    );
+
+    const unsubDeletedIncidents = onSnapshot(
+      collection(firestore, 'deleted_incidents'),
+      (snapshot) => {
+        const cloudArchived: DeletedIncidentRecord[] = [];
+        const cloudArchiveIds = new Set<string>();
+
+        snapshot.docs.forEach((docSnap) => {
+          const rawData = docSnap.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>;
+          const parsed = firestoreDocToDeletedIncident(docSnap.id, rawData);
+          cloudArchived.push(parsed);
+          cloudArchiveIds.add(parsed.id);
+          if (parsed.originalIncidentId) {
+            deletedIncidentIdsRef.current.add(parsed.originalIncidentId);
+          }
+        });
+
+        if (cloudArchived.length === 0) return;
+
+        writeDeletedIncidentIdsToStorage(deletedIncidentIdsRef.current);
+        const deletedIds = getEffectiveDeletedIncidentIdSet(deletedIncidentIdsRef.current);
+
+        setRawState((prev) => {
+          const retainedLocalArchives = prev.deletedIncidents.filter(
+            (rec) => !cloudArchiveIds.has(rec.id)
+          );
+          const mergedArchives = [...cloudArchived, ...retainedLocalArchives].sort(
+            (a, b) => (Date.parse(b.deletedAt) || 0) - (Date.parse(a.deletedAt) || 0)
+          );
+          writeDeletedIncidentsToStorage(mergedArchives);
+
+          const filteredActive = filterActiveIncidents(prev.incidents, deletedIds);
+          if (filteredActive.length !== prev.incidents.length) {
+            writeUnifiedIncidentsToStorage(filteredActive);
+          }
+          return {
+            ...prev,
+            incidents: filteredActive,
+            deletedIncidents: mergedArchives,
+          };
+        });
+      },
+      (err) => {
+        console.warn('[RESILINK] Firestore deleted_incidents listener error:', err);
       }
     );
 
@@ -2027,6 +2412,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     return () => {
       unsubIncidents();
+      unsubDeletedIncidents();
       unsubNotifications();
       unsubShelters();
       unsubAgapayShelterPhotos();
@@ -2053,17 +2439,35 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         notificationsRaw: window.localStorage.getItem(UNIFIED_NOTIFICATIONS_KEY),
       };
     }
+    const diskDeletedArchive = readDeletedIncidentsFromStorage();
+    const deletedIds = getEffectiveDeletedIncidentIdSet([
+      ...deletedIncidentIdsRef.current,
+      ...diskDeletedArchive.map((r) => r.originalIncidentId),
+    ]);
+    deletedIds.forEach((id) => deletedIncidentIdsRef.current.add(id));
+
     const sharedIncidents = readUnifiedIncidentsFromStorage();
     const sharedNotifications = readUnifiedNotificationsFromStorage();
     const diskWorkspace = readWorkspaceFromStorage();
-    if (!sharedIncidents && !sharedNotifications && !diskWorkspace) return;
+    if (!sharedIncidents && !sharedNotifications && !diskWorkspace && diskDeletedArchive.length === 0) return;
 
     setRawState((prev) => {
-      const nextIncidents =
+      const rawNextIncidents =
         sharedIncidents ??
         (Array.isArray(diskWorkspace?.incidents)
           ? diskWorkspace.incidents.map((inc) => normalizeIncidentRecord(inc))
           : prev.incidents);
+      const nextIncidents = filterActiveIncidents(rawNextIncidents, deletedIds);
+
+      const mergedDeletedMap = new Map<string, DeletedIncidentRecord>();
+      [...diskDeletedArchive, ...prev.deletedIncidents].forEach((r) => {
+        if (r && r.id && !mergedDeletedMap.has(r.id)) {
+          mergedDeletedMap.set(r.id, r);
+        }
+      });
+      const nextDeletedIncidents = Array.from(mergedDeletedMap.values()).sort(
+        (a, b) => (Date.parse(b.deletedAt) || 0) - (Date.parse(a.deletedAt) || 0)
+      );
 
       const nextNotifications =
         sharedNotifications ??
@@ -2074,6 +2478,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const candidate: PersistedState = {
         ...prev,
         incidents: nextIncidents,
+        deletedIncidents: nextDeletedIncidents,
         floodStations: Array.isArray(diskWorkspace?.floodStations)
           ? diskWorkspace.floodStations
           : prev.floodStations,
@@ -2150,6 +2555,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const changed =
         JSON.stringify({
           incidents: prev.incidents,
+          deletedIncidents: prev.deletedIncidents,
           notifications: prev.notifications,
           roads: prev.roads,
           floodStations: prev.floodStations,
@@ -2168,6 +2574,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }) !==
         JSON.stringify({
           incidents: candidate.incidents,
+          deletedIncidents: candidate.deletedIncidents,
           notifications: candidate.notifications,
           roads: candidate.roads,
           floodStations: candidate.floodStations,
@@ -2211,7 +2618,9 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         e.key === LEGACY_SHARED_INCIDENTS_KEY ||
         e.key === STORAGE_KEY ||
         e.key === GUEST_OFFLINE_OUTBOX_KEY ||
-        e.key === AGAPAY_SHELTER_PHOTOS_KEY
+        e.key === AGAPAY_SHELTER_PHOTOS_KEY ||
+        e.key === DELETED_INCIDENTS_KEY ||
+        e.key === DELETED_INCIDENT_IDS_KEY
       ) {
         if (e.key === GUEST_OFFLINE_OUTBOX_KEY) {
           setOfflineOutbox(loadGuestOfflineOutbox());
@@ -2785,29 +3194,125 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  const deleteIncident = (id: string) => {
+  const deleteIncident: ResilinkContextValue['deleteIncident'] = (id, options) => {
     const latestSharedIncidents = readUnifiedIncidentsFromStorage() ?? stateRef.current.incidents;
-    const existing = latestSharedIncidents.find((x) => x.id === id);
-    if (!existing) return;
-    const nextSharedIncidents = latestSharedIncidents.filter((x) => x.id !== id);
+    const existing =
+      latestSharedIncidents.find((x) => x.id === id) ??
+      stateRef.current.incidents.find((x) => x.id === id);
+
+    // Always register ID as deleted immediately to block listener / outbox snap-back
+    markIncidentIdDeleted(id);
+
+    if (!existing) {
+      const cleaned = filterActiveIncidents(latestSharedIncidents, deletedIncidentIdsRef.current);
+      writeUnifiedIncidentsToStorage(cleaned);
+      setState((prev) => ({
+        ...prev,
+        incidents: filterActiveIncidents(prev.incidents, deletedIncidentIdsRef.current),
+      }));
+      return;
+    }
+
+    const now = nowIso();
+    const cleanReason = (options?.deletionReason ?? '').trim();
+    const sourceView = options?.sourceView || 'disaster_incidents_queue';
+    const snapshot = normalizeIncidentRecord(existing);
+    const archiveRecord: DeletedIncidentRecord = {
+      id: `del-${existing.id}-${Date.now()}`,
+      originalIncidentId: existing.id,
+      trackingCode: snapshot.trackingCode,
+      receiptCode: snapshot.receiptCode || snapshot.trackingCode,
+      title: snapshot.title,
+      areaId: snapshot.areaId,
+      areaName: snapshot.areaName,
+      municipality: snapshot.municipality,
+      category: snapshot.category,
+      alertLevel: snapshot.alertLevel,
+      status: snapshot.status,
+      intakeStatus: snapshot.intakeStatus,
+      intakeStage: snapshot.intakeStage,
+      verifiedByStaff: Boolean(snapshot.verifiedByStaff),
+      executiveSignedOff: Boolean(snapshot.executiveSignedOff),
+      executiveSignedOffBy: snapshot.executiveSignedOffBy,
+      executiveSignedOffAt: snapshot.executiveSignedOffAt,
+      assignedTeam: snapshot.assignedTeam,
+      reporterName: snapshot.reporterName,
+      source: snapshot.source,
+      deletedAt: now,
+      deletedBy: `${activeUser.fullName} (${activeUser.department} · ${activeUser.role})`,
+      deletedById: activeUser.id,
+      deletedByName: activeUser.fullName,
+      deletedByRole: activeUser.role,
+      deletedByDepartment: activeUser.department,
+      deletionReason: cleanReason,
+      sourceView,
+      snapshot,
+    };
+
+    const nextSharedIncidents = filterActiveIncidents(
+      latestSharedIncidents.filter((x) => x.id !== id),
+      deletedIncidentIdsRef.current
+    );
     writeUnifiedIncidentsToStorage(nextSharedIncidents);
+
+    const existingArchives = readDeletedIncidentsFromStorage();
+    const nextDeletedArchives = [
+      archiveRecord,
+      ...existingArchives.filter((r) => r.id !== archiveRecord.id),
+    ];
+    writeDeletedIncidentsToStorage(nextDeletedArchives);
+
+    // Purge any offline outbox entries targeting this deleted incident so flush never resurrects it
+    const isTargetingDeleted = (entry: OfflineOutboxItem) => {
+      if (entry.kind !== 'citizen_incident' && entry.kind !== 'staff_incident') return false;
+      const payload = entry.payload as { item?: Partial<DisasterIncident>; trackingCode?: string };
+      const itemId = payload?.item?.id;
+      const code = payload?.trackingCode || entry.trackingCode;
+      return (
+        itemId === id ||
+        (Boolean(snapshot.trackingCode) && code === snapshot.trackingCode)
+      );
+    };
+    setOfflineOutbox((prev) => prev.filter((item) => !isTargetingDeleted(item)));
+    setStaffOfflineOutbox((prev) => prev.filter((item) => !isTargetingDeleted(item)));
+
+    const diskWorkspace = readWorkspaceFromStorage();
+    const baseLogs = Array.isArray(diskWorkspace?.activityLogs)
+      ? diskWorkspace.activityLogs
+      : stateRef.current.activityLogs;
+
     setState((prev) => ({
       ...prev,
       incidents: nextSharedIncidents,
+      deletedIncidents: nextDeletedArchives,
       activityLogs: [
         makeAuditEntry(activeUser, {
           module: 'Disaster incidents',
           action: 'Deleted',
-          recordTitle: existing.title,
-          summary: `Removed incident ${existing.trackingCode}.`,
-          previousValues: { trackingCode: existing.trackingCode, status: existing.status },
+          recordTitle: `${existing.trackingCode} · ${existing.title}`,
+          summary: cleanReason
+            ? `Removed incident ${existing.trackingCode} from Active & Queue views and archived snapshot to Deleted Backup (${cleanReason}).`
+            : `Removed incident ${existing.trackingCode} from Active & Queue views and archived snapshot to Deleted Backup.`,
+          previousValues: {
+            originalIncidentId: existing.id,
+            trackingCode: existing.trackingCode,
+            status: existing.status,
+            intakeStage: existing.intakeStage,
+          },
+          currentValues: {
+            archiveId: archiveRecord.id,
+            deletedAt: now,
+            deletedBy: archiveRecord.deletedBy,
+            deletionReason: cleanReason || 'None specified',
+          },
         }),
-        ...prev.activityLogs,
+        ...baseLogs,
       ],
     }));
-    broadcastSync('INCIDENT_DELETED', { id });
+    broadcastSync('INCIDENT_DELETED', { id, archiveId: archiveRecord.id });
+    void persistDeletedIncidentToFirestore(archiveRecord);
     void deleteIncidentFromFirestore(id);
-    showToast('Incident deleted', 'info');
+    showToast('Incident removed from active queue & preserved in Deleted Backup', 'info');
   };
 
   // --- FLOOD STATIONS ---
@@ -6411,6 +6916,9 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           isPublicCitizen: boolean;
           trackingCode?: string;
         };
+        if (item.id && deletedIncidentIdsRef.current.has(item.id)) {
+          return;
+        }
         if (item.id && !isPublicCitizen) {
           nextIncidents = nextIncidents.map((existing) => {
             if (existing.id !== item.id) return existing;
@@ -6811,10 +7319,13 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Re-read latest unified incidents right before writing so concurrent tabs are never clobbered
     const latestOnDiskForOutbox = readUnifiedIncidentsFromStorage() ?? [];
     const addedIds = new Set(nextIncidents.map((x) => x.id));
-    const mergedOutboxIncidents = [
-      ...nextIncidents,
-      ...latestOnDiskForOutbox.filter((x) => !addedIds.has(x.id)),
-    ];
+    const mergedOutboxIncidents = filterActiveIncidents(
+      [
+        ...nextIncidents,
+        ...latestOnDiskForOutbox.filter((x) => !addedIds.has(x.id)),
+      ],
+      deletedIncidentIdsRef.current
+    );
     writeUnifiedIncidentsToStorage(mergedOutboxIncidents);
     const mergedNotifs = prependNotificationsToUnifiedStorage(nextNotifs, baseState.notifications);
 

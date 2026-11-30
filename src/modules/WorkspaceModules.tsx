@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -21,7 +22,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { formatShortDateTime, useResilink } from '../context/ResilinkContext';
+import { formatShortDateTime, isPublicApp, useResilink } from '../context/ResilinkContext';
 import {
   AlertLevel,
   DepartmentId,
@@ -56,6 +57,7 @@ import {
 } from '../components/ModuleChrome';
 import { DepartmentTasksBanner } from '../components/DepartmentTasksBanner';
 import { ApprovalInspectionModal } from '../components/ApprovalInspectionModal';
+import { DeletedIncidentsBackupModal } from '../components/DeletedIncidentsBackupModal';
 import { NAFieldInput, NATextareaField, isNAValue } from '../components/ValidatedFormFields';
 import {
   canViewReporterDetails,
@@ -672,12 +674,16 @@ export const DisasterIncidentsView: React.FC = () => {
   const [editing, setEditing] = useState<DisasterIncident | null>(null);
   const [viewing, setViewing] = useState<DisasterIncident | null>(null);
   const [deleting, setDeleting] = useState<DisasterIncident | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [inlineRejectOpen, setInlineRejectOpen] = useState(false);
   const [inlineRejectPreset, setInlineRejectPreset] = useState('Duplicate report');
   const [inlineRejectReason, setInlineRejectReason] = useState('');
   const [highlightState, setHighlightState] = useState<{ id: string; nonce: number } | null>(null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const canViewDeletedBackup = !isPublicApp && perms.visible;
 
   const highlightedIncidentId = highlightState?.id ?? null;
 
@@ -928,6 +934,46 @@ export const DisasterIncidentsView: React.FC = () => {
     setInlineRejectReason('');
   };
 
+  useEffect(() => {
+    if (selectedIncidentId && !filtered.some((i) => i.id === selectedIncidentId)) {
+      setSelectedIncidentId(filtered[0]?.id ?? null);
+      setInlineRejectOpen(false);
+    }
+    if (viewing && !state.incidents.some((i) => i.id === viewing.id)) {
+      setViewing(null);
+    }
+    if (deleting && !state.incidents.some((i) => i.id === deleting.id)) {
+      setDeleting(null);
+      setDeleteReason('');
+    }
+  }, [filtered, selectedIncidentId, viewing, deleting, state.incidents]);
+
+  const handleConfirmDeleteIncident = () => {
+    if (!deleting) return;
+    const targetId = deleting.id;
+    const idx = filtered.findIndex((i) => i.id === targetId);
+    const remaining = filtered.filter((i) => i.id !== targetId);
+    const nextCandidate =
+      remaining.length === 0
+        ? null
+        : idx >= 0 && idx < remaining.length
+        ? remaining[idx]
+        : remaining[remaining.length - 1];
+
+    deleteIncident(targetId, {
+      deletionReason: deleteReason,
+      sourceView: 'disaster_incidents_queue',
+    });
+
+    setSelectedIncidentId(nextCandidate?.id ?? null);
+    if (viewing?.id === targetId) {
+      setViewing(null);
+    }
+    setInlineRejectOpen(false);
+    setDeleteReason('');
+    setDeleting(null);
+  };
+
   return (
     <div className="space-y-4">
       <ModuleHeaderBar
@@ -939,6 +985,21 @@ export const DisasterIncidentsView: React.FC = () => {
         lockReason={perms.reason}
         onAdd={openCreate}
         onExportCsv={handleExport}
+        extraActions={
+          canViewDeletedBackup ? (
+            <button
+              type="button"
+              onClick={() => setBackupModalOpen(true)}
+              className="tactile inline-flex items-center gap-2 px-3.5 min-h-[44px] py-2 text-xs font-semibold rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] text-[#0F172A] dark:text-slate-100 hover:border-[#F59E0B] whitespace-nowrap"
+            >
+              <Archive className="w-3.5 h-3.5 text-[#F59E0B]" />
+              <span>Deleted Backup</span>
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-[#0B1220] text-[#F59E0B] dark:bg-slate-900">
+                {state.deletedIncidents.length}
+              </span>
+            </button>
+          ) : undefined
+        }
       />
 
       {(activeUser.department === 'DMAD' ||
@@ -1645,10 +1706,25 @@ export const DisasterIncidentsView: React.FC = () => {
 
       <DeleteConfirmModal
         open={!!deleting}
-        onClose={() => setDeleting(null)}
-        onConfirm={() => deleting && deleteIncident(deleting.id)}
+        onClose={() => {
+          setDeleting(null);
+          setDeleteReason('');
+        }}
+        onConfirm={handleConfirmDeleteIncident}
         itemName={deleting?.title || ''}
+        reasonLabel="Deletion reason (optional)"
+        reasonPlaceholder="e.g., Duplicate submission, resolved test report, false alarm..."
+        reasonValue={deleteReason}
+        onReasonChange={setDeleteReason}
+        archiveNotice="This incident will be removed from both Active Incidents and the Incident Queue, and a full snapshot will be preserved in Deleted Backup."
       />
+
+      {canViewDeletedBackup && (
+        <DeletedIncidentsBackupModal
+          open={backupModalOpen}
+          onClose={() => setBackupModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

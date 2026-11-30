@@ -317,6 +317,38 @@ export interface DisasterIncident {
   updatedAt: string;
 }
 
+export interface DeletedIncidentRecord {
+  id: string;
+  originalIncidentId: string;
+  trackingCode: string;
+  receiptCode?: string;
+  title: string;
+  areaId: string;
+  areaName: string;
+  municipality: Municipality;
+  category: IncidentCategory;
+  alertLevel: AlertLevel;
+  status: IncidentStatus;
+  intakeStatus?: 'Pending' | 'Approved' | 'Rejected';
+  intakeStage?: string;
+  verifiedByStaff: boolean;
+  executiveSignedOff?: boolean;
+  executiveSignedOffBy?: string;
+  executiveSignedOffAt?: string;
+  assignedTeam: string;
+  reporterName?: string;
+  source?: 'citizen' | 'staff';
+  deletedAt: string;
+  deletedBy: string;
+  deletedById?: string;
+  deletedByName?: string;
+  deletedByRole?: string;
+  deletedByDepartment?: DepartmentId;
+  deletionReason: string;
+  sourceView: string;
+  snapshot: DisasterIncident;
+}
+
 export interface FloodStation {
   id: string;
   stationName: string;

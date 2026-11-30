@@ -716,7 +716,22 @@ export const DeleteConfirmModal: React.FC<{
   onClose: () => void;
   onConfirm: () => void;
   itemName: string;
-}> = ({ open, onClose, onConfirm, itemName }) => (
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  reasonValue?: string;
+  onReasonChange?: (value: string) => void;
+  archiveNotice?: string;
+}> = ({
+  open,
+  onClose,
+  onConfirm,
+  itemName,
+  reasonLabel,
+  reasonPlaceholder,
+  reasonValue,
+  onReasonChange,
+  archiveNotice,
+}) => (
   <ModalShell
     open={open}
     onClose={onClose}
@@ -727,6 +742,25 @@ export const DeleteConfirmModal: React.FC<{
     <p className="text-sm text-[#0F172A] dark:text-slate-200">
       Are you sure you want to delete <span className="font-bold">{itemName}</span>?
     </p>
+    {archiveNotice && (
+      <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200 leading-relaxed">
+        {archiveNotice}
+      </div>
+    )}
+    {onReasonChange && (
+      <div>
+        <label className="block text-xs font-semibold text-[#0F172A] dark:text-slate-200 mb-1">
+          {reasonLabel || 'Deletion reason (optional)'}
+        </label>
+        <textarea
+          rows={2}
+          value={reasonValue ?? ''}
+          onChange={(e) => onReasonChange(e.target.value)}
+          placeholder={reasonPlaceholder || 'Optional audit note (e.g., Duplicate report, Test entry)...'}
+          className={FieldTextareaClass}
+        />
+      </div>
+    )}
     <div className="flex items-center justify-end gap-2 pt-2">
       <button
         type="button"
