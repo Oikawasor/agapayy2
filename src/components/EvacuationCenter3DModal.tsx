@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Building2,
   Camera,
+  CameraOff,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -37,8 +38,8 @@ import {
 import {
   compressImageFileToDataUrl,
   FacilityPhotoItem,
-  getFacilityPhotos,
 } from '../utils/shelterPhotos';
+import { useFacilityPhotos } from '../hooks/useFacilityPhotos';
 import { buildShelter3DScene } from './shelter3d/buildShelter3DScene';
 
 export { deriveShelterArchetype, deriveShelterTerrain };
@@ -580,7 +581,6 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
   const [showLabels, setShowLabels] = useState(true);
   const [resetToken, setResetToken] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Real on-site photo upload / URL override dialog state
   const [replaceSlot, setReplaceSlot] = useState<FacilityPhotoItem | null>(null);
@@ -589,11 +589,18 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
   const [savingPhoto, setSavingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Resolve live shelter record from context so Firestore agapay_shelters photo updates reflect immediately
+  // Resolve live shelter record from context so Firestore photo updates reflect immediately
   const liveCenter = useMemo(() => {
     if (!center) return null;
     return state.evacuationCenters.find((c) => c.id === center.id) ?? center;
   }, [center, state.evacuationCenters]);
+
+  const {
+    photos: facilityPhotos,
+    loading: loadingFacilityPhotos,
+    markUrlFailed,
+    clearFailedUrl,
+  } = useFacilityPhotos(liveCenter);
 
   useEffect(() => {
     if (center) {
@@ -601,7 +608,6 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
       setLightingMode('studio');
       setShowLabels(true);
       setLightboxIdx(null);
-      setFailedImages({});
       setReplaceSlot(null);
       setCustomUrlInput('');
       setUploadError('');
@@ -610,11 +616,6 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
 
   const archSpec = useMemo(
     () => (liveCenter ? getFacilityArchitectureSpec(liveCenter) : null),
-    [liveCenter]
-  );
-
-  const facilityPhotos = useMemo(
-    () => (liveCenter ? getFacilityPhotos(liveCenter) : []),
     [liveCenter]
   );
 
@@ -658,7 +659,7 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
 
   const handleOpenReplaceDialog = (photo: FacilityPhotoItem) => {
     setReplaceSlot(photo);
-    setCustomUrlInput(photo.isCustom ? photo.src : '');
+    setCustomUrlInput(photo.isCustom && photo.src ? photo.src : '');
     setUploadError('');
   };
 
@@ -676,7 +677,7 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
       const compressed = await compressImageFileToDataUrl(file, 960, 0.8);
       const res = await updateShelterCustomPhoto(liveCenter.id, replaceSlot.slot, compressed);
       if (res.ok) {
-        setFailedImages((prev) => ({ ...prev, [replaceSlot.id]: false }));
+        clearFailedUrl(compressed);
         setReplaceSlot(null);
       } else {
         setUploadError(res.error || 'Could not save uploaded photo.');
@@ -705,7 +706,7 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
     try {
       const res = await updateShelterCustomPhoto(liveCenter.id, replaceSlot.slot, trimmed);
       if (res.ok) {
-        setFailedImages((prev) => ({ ...prev, [replaceSlot.id]: false }));
+        clearFailedUrl(trimmed);
         setReplaceSlot(null);
       } else {
         setUploadError(res.error || 'Could not save image URL.');
@@ -715,11 +716,11 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
     }
   };
 
-  const handleResetSlotPhoto = async (slot: ShelterPhotoSlot, photoId: string) => {
+  const handleResetSlotPhoto = async (slot: ShelterPhotoSlot) => {
     setSavingPhoto(true);
     try {
       await updateShelterCustomPhoto(liveCenter.id, slot, null);
-      setFailedImages((prev) => ({ ...prev, [photoId]: false }));
+      clearFailedUrl();
       if (replaceSlot?.slot === slot) setReplaceSlot(null);
     } finally {
       setSavingPhoto(false);
@@ -885,6 +886,11 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                   <span>
                     Facility &amp; Interior Photos · {liveCenter.centerName}
                   </span>
+                  {loadingFacilityPhotos && (
+                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                      Checking verified imagery...
+                    </span>
+                  )}
                 </div>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Tap any photo to inspect or replace with an on-site image
@@ -899,37 +905,47 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                   >
                     <button
                       type="button"
-                      onClick={() => setLightboxIdx(idx)}
+                      onClick={() => {
+                        if (photo.isAvailable && photo.src) {
+                          setLightboxIdx(idx);
+                        } else {
+                          handleOpenReplaceDialog(photo);
+                        }
+                      }}
                       className="text-left focus:outline-none"
                     >
-                      <div className="relative h-28 bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                        {!failedImages[photo.id] ? (
+                      <div className="relative w-full aspect-video bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 overflow-hidden">
+                        {photo.isAvailable && photo.src ? (
                           <img
                             src={photo.src}
                             alt={photo.title}
                             referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedImages((prev) => ({ ...prev, [photo.id]: true }))
-                            }
+                            onError={() => {
+                              if (photo.src) markUrlFailed(photo.src);
+                            }}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 p-2 text-center">
-                            <Building2 className="w-6 h-6 mb-1 text-[#F59E0B]" />
-                            <span className="text-[10px] font-semibold">{photo.title}</span>
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 p-3 text-center">
+                            <CameraOff className="w-6 h-6 mb-1 text-slate-400 dark:text-slate-500" />
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              Not Available
+                            </span>
                           </div>
                         )}
-                        <span className="absolute top-2 left-2 max-w-[82%] truncate px-1.5 py-0.5 rounded bg-[#0B1220]/90 text-[#F59E0B] text-[9px] font-bold">
+                        <span className="absolute top-2 left-2 max-w-[85%] truncate px-1.5 py-0.5 rounded bg-[#0B1220]/90 text-[#F59E0B] text-[9px] font-bold">
                           {photo.tag}
                         </span>
-                        {photo.isCustom && (
+                        {photo.isAvailable && photo.sourceAttribution === 'Verified On-Site Upload' && (
                           <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-emerald-600/95 text-white text-[9px] font-bold">
-                            Real Photo
+                            Verified On-Site Photo
                           </span>
                         )}
-                        <span className="absolute bottom-2 right-2 p-1 rounded bg-[#0B1220]/85 text-white opacity-85 group-hover:opacity-100">
-                          <Maximize2 className="w-3 h-3" />
-                        </span>
+                        {photo.isAvailable && photo.src && (
+                          <span className="absolute bottom-2 right-2 p-1 rounded bg-[#0B1220]/85 text-white opacity-85 group-hover:opacity-100">
+                            <Maximize2 className="w-3 h-3" />
+                          </span>
+                        )}
                       </div>
                       <div className="p-2.5 pb-1.5">
                         <div className="text-[11px] font-bold text-[#0F172A] dark:text-slate-100 line-clamp-1">
@@ -958,9 +974,9 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void handleResetSlotPhoto(photo.slot, photo.id);
+                            void handleResetSlotPhoto(photo.slot);
                           }}
-                          title="Revert to location architectural render"
+                          title="Remove uploaded photo and revert to automatic lookup"
                           className="text-[10px] font-semibold text-slate-400 hover:text-rose-500 px-1.5 py-1"
                         >
                           Reset
@@ -1139,7 +1155,7 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                     <button
                       type="button"
                       disabled={savingPhoto}
-                      onClick={() => void handleResetSlotPhoto(replaceSlot.slot, replaceSlot.id)}
+                      onClick={() => void handleResetSlotPhoto(replaceSlot.slot)}
                       className="px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
                     >
                       Revert to Default
@@ -1182,10 +1198,25 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
           >
             <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-800">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono font-bold text-[#F59E0B] uppercase truncate">
-                  {activePhoto.tag} · {liveCenter.centerName}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold text-[#F59E0B] uppercase truncate">
+                    {activePhoto.tag} · {liveCenter.centerName}
+                  </span>
+                  {activePhoto.sourceAttribution && (
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+                        activePhoto.sourceAttribution === 'Verified On-Site Upload'
+                          ? 'bg-emerald-600/90 text-white'
+                          : 'bg-slate-800 border border-slate-600 text-slate-200'
+                      }`}
+                    >
+                      {activePhoto.sourceAttribution}
+                    </span>
+                  )}
                 </div>
-                <div className="text-sm font-bold text-white truncate">{activePhoto.title}</div>
+                <div className="text-sm font-bold text-white truncate mt-0.5">
+                  {activePhoto.title}
+                </div>
               </div>
               <button
                 type="button"
@@ -1196,18 +1227,21 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="relative bg-black flex items-center justify-center max-h-[65dvh]">
-              {!failedImages[activePhoto.id] ? (
+            <div className="relative bg-black flex items-center justify-center min-h-[240px] max-h-[65dvh]">
+              {activePhoto.isAvailable && activePhoto.src ? (
                 <img
                   src={activePhoto.src}
                   alt={activePhoto.title}
                   referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (activePhoto.src) markUrlFailed(activePhoto.src);
+                  }}
                   className="max-h-[62dvh] w-full object-contain"
                 />
               ) : (
-                <div className="h-72 flex flex-col items-center justify-center text-slate-400">
-                  <Building2 className="w-10 h-10 text-[#F59E0B] mb-2" />
-                  <span className="text-xs">{activePhoto.title}</span>
+                <div className="h-72 flex flex-col items-center justify-center text-slate-400 gap-2">
+                  <CameraOff className="w-10 h-10 text-slate-500" />
+                  <span className="text-xs font-semibold text-slate-300">Not Available</span>
                 </div>
               )}
               <button
@@ -1233,8 +1267,27 @@ export const EvacuationCenter3DModal: React.FC<EvacuationCenter3DModalProps> = (
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-            <div className="shrink-0 px-4 py-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-3">
-              <p className="text-xs text-slate-300">{activePhoto.caption}</p>
+            <div className="shrink-0 px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs text-slate-300">{activePhoto.caption}</p>
+                {activePhoto.authorAttribution?.displayName && (
+                  <p className="text-[11px] text-slate-400">
+                    Photo attribution:{' '}
+                    {activePhoto.authorAttribution.uri ? (
+                      <a
+                        href={activePhoto.authorAttribution.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline text-amber-300 hover:text-amber-200"
+                      >
+                        {activePhoto.authorAttribution.displayName}
+                      </a>
+                    ) : (
+                      <span>{activePhoto.authorAttribution.displayName}</span>
+                    )}
+                  </p>
+                )}
+              </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"

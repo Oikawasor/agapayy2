@@ -3756,6 +3756,21 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (isFirebaseConfigured && db && !isOffline) {
       try {
+        const slotDocRef = doc(db, 'evacuation_centers', shelterId, 'photos', slot);
+        if (trimmed) {
+          await setDoc(slotDocRef, {
+            slot,
+            url: trimmed,
+            centerId: shelterId,
+            centerName: existing.centerName,
+            municipality: existing.municipality,
+            source: 'Verified On-Site Upload',
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await deleteDoc(slotDocRef);
+        }
+
         await setDoc(doc(db, 'agapay_shelters', shelterId), {
           id: shelterId,
           centerName: existing.centerName,
@@ -3764,13 +3779,13 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        console.warn('[AGAPAY] Firestore agapay_shelters photo write error:', err);
+        console.warn('[AGAPAY] Firestore shelter photo write error:', err);
         showToast('Saved locally — cloud sync will retry when available', 'info');
         return { ok: true, id: shelterId };
       }
     }
 
-    showToast(trimmed ? 'Real site photo saved & synced' : 'Reverted to architectural photo');
+    showToast(trimmed ? 'Real site photo saved & synced' : 'Reverted to automatic facility lookup');
     return { ok: true, id: shelterId };
   };
 
