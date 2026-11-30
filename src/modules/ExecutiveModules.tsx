@@ -1531,7 +1531,7 @@ export const DepartmentMonitoringView: React.FC = () => {
               key={code}
               type="button"
               onClick={() => setSelectedDept(code)}
-              className={`tactile text-left rounded-xl border p-4 space-y-2 ${
+              className={`tactile transition-all duration-200 ease-out nav-transition text-left rounded-xl border p-4 space-y-2 ${
                 active
                   ? 'border-[#F59E0B] bg-white dark:bg-slate-800 ring-2 ring-[#F59E0B]/30'
                   : 'border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B]'
@@ -1598,7 +1598,7 @@ export const DepartmentMonitoringView: React.FC = () => {
                         key={filterOption}
                         type="button"
                         onClick={() => setDmadIntakeFilter(filterOption)}
-                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors ${
+                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-all duration-200 ease-out nav-transition ${
                           active
                             ? 'bg-[#0B1220] dark:bg-[#F59E0B] text-white dark:text-[#0B1220]'
                             : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'

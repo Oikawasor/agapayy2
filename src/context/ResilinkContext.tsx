@@ -81,6 +81,79 @@ const GUEST_OFFLINE_OUTBOX_KEY = 'resilink_guest_offline_outbox';
 const STAFF_OFFLINE_OUTBOX_KEY = 'resilink_staff_offline_outbox';
 const OFFLINE_CACHE_KEY = 'resilink_offline_cache_v1';
 const SYNC_CHANNEL_NAME = 'resilink_sync_channel';
+export const DEVICE_ID_STORAGE_KEY = 'agapay_device_id_v1';
+export const DEVICE_RECEIPTS_STORAGE_KEY = 'agapay_device_receipts_v1';
+const MAX_DEVICE_RECEIPTS = 10;
+
+export function getOrCreateDeviceId(): string {
+  if (typeof window === 'undefined') return 'device-ssr';
+  try {
+    const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `dev-${crypto.randomUUID()}`
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `dev-ephemeral-${Date.now().toString(36)}`;
+  }
+}
+
+export function readDeviceReceipts(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DEVICE_RECEIPTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(trimmed);
+      if (out.length >= MAX_DEVICE_RECEIPTS) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveDeviceReceiptCode(code: string): string[] {
+  const trimmed = code.trim();
+  if (!trimmed) return readDeviceReceipts();
+  const existing = readDeviceReceipts();
+  const next = [
+    trimmed,
+    ...existing.filter((c) => c.toUpperCase() !== trimmed.toUpperCase()),
+  ].slice(0, MAX_DEVICE_RECEIPTS);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(DEVICE_RECEIPTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+  return next;
+}
+
+export function clearDeviceReceiptsStorage(): string[] {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(DEVICE_RECEIPTS_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return [];
+}
 
 function normalizeIncidentRecord(inc: Partial<DisasterIncident>): DisasterIncident {
   const code = inc.trackingCode || inc.receiptCode || '';
@@ -136,6 +209,10 @@ function normalizeIncidentRecord(inc: Partial<DisasterIncident>): DisasterIncide
     intakeStatus: derivedIntakeStatus,
     intakeStage: derivedIntakeStage,
     source: inc.source || 'citizen',
+    deviceId:
+      typeof inc.deviceId === 'string' && inc.deviceId.trim()
+        ? inc.deviceId.trim()
+        : undefined,
     timeline: Array.isArray(inc.timeline) ? inc.timeline : [],
   };
 }
@@ -280,6 +357,7 @@ function incidentToFirestorePayload(
     executiveSignedOffBy: inc.executiveSignedOffBy || null,
     executiveSignedOffAt: inc.executiveSignedOffAt || null,
     source: inc.source || 'citizen',
+    deviceId: inc.deviceId || null,
     assignedTeam: inc.assignedTeam || 'Pending Intake Review',
     updateSharedWithReporter: inc.updateSharedWithReporter || '',
     reporter: {
@@ -378,6 +456,10 @@ function firestoreDocToIncident(
         ? raw.executiveSignedOffAt
         : existing?.executiveSignedOffAt,
     source: (raw.source as 'citizen' | 'staff' | undefined) ?? existing?.source ?? 'citizen',
+    deviceId:
+      typeof raw.deviceId === 'string' && raw.deviceId.trim()
+        ? raw.deviceId.trim()
+        : existing?.deviceId,
     assignedTeam: String(
       raw.assignedTeam ?? existing?.assignedTeam ?? 'Pending Intake Review'
     ),
@@ -2302,6 +2384,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const trackingCode = item.trackingCode || generateTrackingCode();
       const queueId = `outbox-inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const isGuestQueue = isPublicCitizen || isPublicPortal || publicPreviewMode;
+      const currentDeviceId = getOrCreateDeviceId();
       const entry: OfflineOutboxItem = {
         id: queueId,
         kind: isPublicCitizen ? 'citizen_incident' : 'staff_incident',
@@ -2317,13 +2400,19 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         status: 'Queued Locally (Waiting for Signal)',
         createdAt: now,
         payload: {
-          item: { ...item, areaName, municipality },
+          item: {
+            ...item,
+            areaName,
+            municipality,
+            deviceId: item.deviceId || currentDeviceId,
+          },
           isPublicCitizen,
           trackingCode,
         },
       };
       if (isGuestQueue) {
         setOfflineOutbox((prev) => [entry, ...prev]);
+        saveDeviceReceiptCode(trackingCode);
       } else {
         setStaffOfflineOutbox((prev) => [entry, ...prev]);
       }
@@ -2482,6 +2571,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         intakeReviewedBy: !isPublicCitizen && canVerifyIncident ? activeUser.fullName : undefined,
         intakeReviewedAt: !isPublicCitizen && canVerifyIncident ? now : undefined,
         source: isPublicCitizen ? 'citizen' : 'staff',
+        deviceId: item.deviceId || getOrCreateDeviceId(),
         assignedTeam: nextAssignedTeam,
         updateSharedWithReporter: nextSharedUpdate,
         reporterName: fullReporterName,
@@ -2559,6 +2649,9 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activityLogs: createdLogs,
       }));
       broadcastSync('INCIDENT_CREATED', { trackingCode, id });
+      if (isPublicCitizen || isPublicPortal || publicPreviewMode) {
+        saveDeviceReceiptCode(trackingCode);
+      }
       void persistIncidentToFirestore(newIncident, { isCreate: true });
       if (citizenNotif) {
         void persistNotificationToFirestore(citizenNotif, { isCreate: true });
@@ -6191,6 +6284,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             intakeStatus: isPublicCitizen ? 'Pending' : 'Approved',
             intakeStage: isPublicCitizen ? 'Pending Intake Approval' : 'Approved · DMAD',
             source: isPublicCitizen ? 'citizen' : 'staff',
+            deviceId: item.deviceId || getOrCreateDeviceId(),
             assignedTeam: isPublicCitizen
               ? 'Pending Intake Review'
               : item.assignedTeam || 'MDRRMO Duty Team',

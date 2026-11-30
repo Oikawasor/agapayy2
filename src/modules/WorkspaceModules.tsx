@@ -506,7 +506,7 @@ export const OverviewView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setMapScope('incidents_shelters')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md whitespace-nowrap transition-colors ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md whitespace-nowrap transition-all duration-200 ease-out nav-transition ${
                     mapScope === 'incidents_shelters'
                       ? 'bg-[#FFFFFF] dark:bg-slate-800 text-[#0F172A] dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -517,7 +517,7 @@ export const OverviewView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setMapScope('all')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md whitespace-nowrap transition-colors ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md whitespace-nowrap transition-all duration-200 ease-out nav-transition ${
                     mapScope === 'all'
                       ? 'bg-[#FFFFFF] dark:bg-slate-800 text-[#0F172A] dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -1727,7 +1727,7 @@ export const SituationMapView: React.FC = () => {
             key={c}
             type="button"
             onClick={() => setChip(c)}
-            className={`tactile min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap ${
+            className={`tactile transition-all duration-200 ease-out nav-transition min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-lg border whitespace-nowrap ${
               chip === c
                 ? 'bg-[#F59E0B] border-[#F59E0B] text-[#0B1220]'
                 : 'bg-[#F6F8FA] dark:bg-[#1E293B] border-[#CBD5E1] dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -1782,7 +1782,7 @@ export const SituationMapView: React.FC = () => {
                   key={opt.key}
                   type="button"
                   onClick={() => setExecIntakeFilter(opt.key)}
-                  className={`tactile min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-semibold rounded-lg border whitespace-nowrap ${
+                  className={`tactile transition-all duration-200 ease-out nav-transition min-h-[36px] sm:min-h-[28px] px-2.5 py-1 text-[11px] font-semibold rounded-lg border whitespace-nowrap ${
                     execIntakeFilter === opt.key
                       ? 'bg-[#F59E0B] border-[#F59E0B] text-[#0B1220] font-bold'
                       : 'bg-white dark:bg-slate-800 border-[#CBD5E1] dark:border-slate-700 text-slate-700 dark:text-slate-300'

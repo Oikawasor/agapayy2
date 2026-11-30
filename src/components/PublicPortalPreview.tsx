@@ -34,8 +34,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  clearDeviceReceiptsStorage,
+  DEVICE_RECEIPTS_STORAGE_KEY,
   PublicModuleId,
   formatShortDateTime,
+  readDeviceReceipts,
+  saveDeviceReceiptCode,
   useResilink,
 } from '../context/ResilinkContext';
 import {
@@ -196,13 +200,25 @@ export const PublicPortalPreview: React.FC = () => {
   const [viewerCenter, setViewerCenter] = useState<EvacuationCenter | null>(null);
   const [activeQuickModal, setActiveQuickModal] = useState<QuickModalKind | null>(null);
 
-  // Track report state
-  const [trackingInput, setTrackingInput] = useState(
-    state.incidents[0]?.trackingCode || 'RSL-2026-48A1-92F0'
+  // Track report state (strictly scoped to current device's localStorage)
+  const [deviceReceipts, setDeviceReceipts] = useState<string[]>(() => readDeviceReceipts());
+  const [trackingInput, setTrackingInput] = useState<string>(
+    () => readDeviceReceipts()[0] || ''
   );
   const [lookedUpCode, setLookedUpCode] = useState<string>(
-    state.incidents[0]?.trackingCode || 'RSL-2026-48A1-92F0'
+    () => readDeviceReceipts()[0] || ''
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleReceiptStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === DEVICE_RECEIPTS_STORAGE_KEY) {
+        setDeviceReceipts(readDeviceReceipts());
+      }
+    };
+    window.addEventListener('storage', handleReceiptStorage);
+    return () => window.removeEventListener('storage', handleReceiptStorage);
+  }, []);
 
   // Situation map state
   const [mapChip, setMapChip] = useState<MapLayerChip>('All');
@@ -411,8 +427,11 @@ export const PublicPortalPreview: React.FC = () => {
 
   const trackedIncident = useMemo(() => {
     const code = lookedUpCode.trim().toLowerCase();
+    if (!code) return undefined;
     const liveMatch = state.incidents.find(
-      (i) => i.trackingCode.toLowerCase() === code
+      (i) =>
+        (i.trackingCode || '').toLowerCase() === code ||
+        (i.receiptCode || '').toLowerCase() === code
     );
     if (liveMatch) {
       return { ...liveMatch, isQueuedOffline: false as const };
@@ -542,6 +561,8 @@ export const PublicPortalPreview: React.FC = () => {
     );
     setLastReceiptOffline(Boolean(res.queuedOffline));
     if (res.trackingCode) {
+      const updatedReceipts = saveDeviceReceiptCode(res.trackingCode);
+      setDeviceReceipts(updatedReceipts);
       setLastReceipt(res.trackingCode);
       setTrackingInput(res.trackingCode);
       setLookedUpCode(res.trackingCode);
@@ -965,7 +986,7 @@ export const PublicPortalPreview: React.FC = () => {
                         handleSelectPublic(it.id);
                         setMobileDrawerOpen(false);
                       }}
-                      className={`w-full min-h-[42px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs whitespace-nowrap transition-all duration-300 ease-out outline-none focus:outline-none ${
+                      className={`w-full min-h-[42px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs whitespace-nowrap transition-all duration-300 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none ${
                         mobileDrawerOpen
                           ? 'opacity-100 translate-y-0'
                           : 'opacity-0 translate-y-2'
@@ -1003,7 +1024,7 @@ export const PublicPortalPreview: React.FC = () => {
                         handleSelectPublic(it.id);
                         setMobileDrawerOpen(false);
                       }}
-                      className={`w-full min-h-[42px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs whitespace-nowrap transition-all duration-300 ease-out outline-none focus:outline-none ${
+                      className={`w-full min-h-[42px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs whitespace-nowrap transition-all duration-300 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none ${
                         mobileDrawerOpen
                           ? 'opacity-100 translate-y-0'
                           : 'opacity-0 translate-y-2'
@@ -1105,12 +1126,12 @@ export const PublicPortalPreview: React.FC = () => {
                         onClick={() => handleSelectPublic(it.id)}
                         className={
                           sidebarCollapsed
-                            ? `w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition outline-none focus:outline-none cursor-pointer ${
+                            ? `w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition-all duration-200 ease-out nav-transition outline-none focus:outline-none cursor-pointer ${
                                 isActive
                                   ? 'bg-[#F59E0B] text-[#0B1220] shadow-[0_0_14px_rgba(245,158,11,0.5)]'
                                   : 'text-slate-300 hover:bg-[#162033] hover:text-white'
                               }`
-                            : `w-full flex items-center gap-2.5 text-xs whitespace-nowrap transition outline-none focus:outline-none cursor-pointer ${
+                            : `w-full flex items-center gap-2.5 text-xs whitespace-nowrap transition-all duration-200 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none cursor-pointer ${
                                 isActive
                                   ? 'bg-[#F59E0B] text-[#0B1220] font-bold rounded-xl px-3 py-2.5 shadow-[0_2px_10px_rgba(245,158,11,0.35)]'
                                   : 'font-medium text-slate-300 hover:bg-[#162033] hover:text-white rounded-xl px-3 py-2.5'
@@ -1144,12 +1165,12 @@ export const PublicPortalPreview: React.FC = () => {
                         onClick={() => handleSelectPublic(it.id)}
                         className={
                           sidebarCollapsed
-                            ? `w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition outline-none focus:outline-none cursor-pointer ${
+                            ? `w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition-all duration-200 ease-out nav-transition outline-none focus:outline-none cursor-pointer ${
                                 isActive
                                   ? 'bg-[#F59E0B] text-[#0B1220] shadow-[0_0_14px_rgba(245,158,11,0.5)]'
                                   : 'text-slate-300 hover:bg-[#162033] hover:text-white'
                               }`
-                            : `w-full flex items-center gap-2.5 text-xs whitespace-nowrap transition outline-none focus:outline-none cursor-pointer ${
+                            : `w-full flex items-center gap-2.5 text-xs whitespace-nowrap transition-all duration-200 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none cursor-pointer ${
                                 isActive
                                   ? 'bg-[#F59E0B] text-[#0B1220] font-bold rounded-xl px-3 py-2.5 shadow-[0_2px_10px_rgba(245,158,11,0.35)]'
                                   : 'font-medium text-slate-300 hover:bg-[#162033] hover:text-white rounded-xl px-3 py-2.5'
@@ -1189,7 +1210,10 @@ export const PublicPortalPreview: React.FC = () => {
           ref={mainScrollRef}
           className="flex-1 min-w-0 overflow-y-auto overscroll-contain app-scroll pb-24 md:pb-0"
         >
-          <div className="p-3 sm:p-6 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6">
+          <div
+            key={activePublicModule}
+            className="p-3 sm:p-6 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6 animate-tab-enter"
+          >
             {/* 1. OVERVIEW */}
             {activePublicModule === 'overview' && (
               <div className="space-y-4 sm:space-y-5">
@@ -1389,7 +1413,7 @@ export const PublicPortalPreview: React.FC = () => {
                         key={c}
                         type="button"
                         onClick={() => setMapChip(c)}
-                        className={`tactile min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+                        className={`tactile transition-all duration-200 ease-out nav-transition min-h-[44px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-lg border ${
                           mapChip === c
                             ? 'bg-[#F59E0B] border-[#F59E0B] text-[#0B1220] font-bold'
                             : 'bg-white dark:bg-slate-800 border-[#CBD5E1] dark:border-slate-700 text-[#0F172A] dark:text-slate-200'
@@ -2306,7 +2330,7 @@ export const PublicPortalPreview: React.FC = () => {
                           key={tab}
                           type="button"
                           onClick={() => setAdvisoryFilter(tab)}
-                          className={`tactile min-h-[44px] sm:min-h-[32px] px-3 py-1 text-xs font-semibold rounded-lg border ${
+                          className={`tactile transition-all duration-200 ease-out nav-transition min-h-[44px] sm:min-h-[32px] px-3 py-1 text-xs font-semibold rounded-lg border ${
                             advisoryFilter === tab
                               ? 'bg-[#0B1220] text-[#F59E0B] border-[#0B1220] dark:bg-[#F59E0B] dark:text-[#0B1220]'
                               : 'bg-white dark:bg-slate-800 border-[#CBD5E1] dark:border-slate-700 text-slate-600 dark:text-slate-300'
@@ -2397,8 +2421,8 @@ export const PublicPortalPreview: React.FC = () => {
                       </div>
                       <h2 className="text-lg font-bold mt-0.5">Track my report</h2>
                       <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                        Enter the unique receipt code from your incident submission (e.g.
-                        RSL-2026-48A1-92F0).
+                        Enter the unique receipt code from your incident submission (supports both
+                        AGP- and RSL- codes).
                       </p>
                     </div>
 
@@ -2407,7 +2431,7 @@ export const PublicPortalPreview: React.FC = () => {
                       <input
                         value={trackingInput}
                         onChange={(e) => setTrackingInput(e.target.value)}
-                        placeholder="E.G. RSL-2026-48A1-92F0"
+                        placeholder="Enter private receipt code (AGP- or RSL-)"
                         className={`${FieldInputClass} font-mono`}
                       />
                       <button
@@ -2420,58 +2444,70 @@ export const PublicPortalPreview: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] text-slate-500">
-                        Recent &amp; sample receipt codes (click to inspect):
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          My receipt codes on this device:
+                        </div>
+                        {deviceReceipts.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cleared = clearDeviceReceiptsStorage();
+                              setDeviceReceipts(cleared);
+                              setTrackingInput('');
+                              setLookedUpCode('');
+                            }}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-[#E11D48] dark:text-slate-400 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                          >
+                            Clear history
+                          </button>
+                        )}
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {offlineOutbox
-                          .filter(
-                            (o) =>
-                              (o.kind === 'citizen_incident' || o.kind === 'staff_incident') &&
-                              Boolean(o.trackingCode)
-                          )
-                          .map((o) => {
-                            const code = o.trackingCode || '';
+                      {deviceReceipts.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                          No reports submitted from this device yet. Submit an incident or enter
+                          your private receipt code above to inspect status.
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {deviceReceipts.map((code) => {
+                            const isQueued = offlineOutbox.some(
+                              (o) =>
+                                (o.kind === 'citizen_incident' ||
+                                  o.kind === 'staff_incident') &&
+                                o.trackingCode &&
+                                o.trackingCode.toLowerCase() === code.toLowerCase()
+                            );
+                            const isSelected =
+                              lookedUpCode.trim().toLowerCase() === code.toLowerCase();
                             return (
                               <button
-                                key={o.id}
+                                key={code}
                                 type="button"
                                 onClick={() => {
                                   setTrackingInput(code);
                                   setLookedUpCode(code);
                                 }}
                                 className={`tactile min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-md border font-mono text-[11px] inline-flex items-center gap-1.5 ${
-                                  lookedUpCode.trim().toLowerCase() === code.toLowerCase()
+                                  isSelected
                                     ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#0F172A] dark:text-amber-200 font-bold'
-                                    : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                                    : isQueued
+                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                                    : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800'
                                 }`}
                               >
                                 <span>{code}</span>
-                                <span className="text-[9px] font-sans font-bold uppercase px-1 py-0.5 rounded bg-[#F59E0B] text-[#0B1220]">
-                                  Queued
-                                </span>
+                                {isQueued && (
+                                  <span className="text-[9px] font-sans font-bold uppercase px-1 py-0.5 rounded bg-[#F59E0B] text-[#0B1220]">
+                                    Queued
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
-                        {state.incidents.slice(0, 6).map((i) => (
-                          <button
-                            key={i.id}
-                            type="button"
-                            onClick={() => {
-                              setTrackingInput(i.trackingCode);
-                              setLookedUpCode(i.trackingCode);
-                            }}
-                            className={`tactile min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-md border font-mono text-[11px] ${
-                              lookedUpCode.trim().toLowerCase() === i.trackingCode.toLowerCase()
-                                ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#0F172A] dark:text-amber-200 font-bold'
-                                : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800'
-                            }`}
-                          >
-                            {i.trackingCode}
-                          </button>
-                        ))}
-                      </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="rounded-xl border border-[#CBD5E1]/70 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-3 text-[11px] text-slate-600 dark:text-slate-400">
@@ -2596,7 +2632,17 @@ export const PublicPortalPreview: React.FC = () => {
                       </div>
                     ) : (
                       <div className="text-center py-8 text-xs text-slate-500">
-                        No report found for code <span className="font-mono">{lookedUpCode}</span>.
+                        {lookedUpCode.trim() ? (
+                          <>
+                            No report found for code{' '}
+                            <span className="font-mono font-semibold">
+                              {lookedUpCode.trim()}
+                            </span>
+                            .
+                          </>
+                        ) : (
+                          'Enter a private receipt code or select one of your device receipts to inspect status.'
+                        )}
                       </div>
                     )}
                   </div>
@@ -2829,7 +2875,7 @@ export const PublicPortalPreview: React.FC = () => {
         <button
           type="button"
           onClick={() => setActivePublicModule('overview')}
-          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all duration-200 ease-out nav-transition ${
             activePublicModule === 'overview'
               ? 'text-[#F59E0B]'
               : 'text-slate-400 hover:text-slate-200'
@@ -2842,7 +2888,7 @@ export const PublicPortalPreview: React.FC = () => {
         <button
           type="button"
           onClick={() => setActivePublicModule('situation_map')}
-          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all duration-200 ease-out nav-transition ${
             activePublicModule === 'situation_map'
               ? 'text-[#F59E0B]'
               : 'text-slate-400 hover:text-slate-200'
@@ -2874,7 +2920,7 @@ export const PublicPortalPreview: React.FC = () => {
         <button
           type="button"
           onClick={() => setActivePublicModule('evacuation_centers')}
-          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+          className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all duration-200 ease-out nav-transition ${
             activePublicModule === 'evacuation_centers'
               ? 'text-[#F59E0B]'
               : 'text-slate-400 hover:text-slate-200'

@@ -286,6 +286,7 @@ export interface DisasterIncident {
   executiveSignedOffBy?: string;
   executiveSignedOffAt?: string;
   source?: 'citizen' | 'staff';
+  deviceId?: string;
   assignedTeam: string;
   updateSharedWithReporter: string;
   reporterName: string;

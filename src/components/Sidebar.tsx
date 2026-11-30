@@ -242,12 +242,12 @@ export const Sidebar: React.FC<{
                       onClick={() => setActiveModule(item.id)}
                       className={
                         collapsed
-                          ? `relative w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition outline-none focus:outline-none cursor-pointer ${
+                          ? `relative w-10 h-10 mx-auto rounded-xl flex items-center justify-center transition-all duration-200 ease-out nav-transition outline-none focus:outline-none cursor-pointer ${
                               isActive
                                 ? 'bg-[#F59E0B] text-[#0B1220] shadow-[0_0_14px_rgba(245,158,11,0.5)]'
                                 : 'text-slate-300 hover:bg-[#162033] hover:text-white'
                             }`
-                          : `relative w-full flex items-center justify-between gap-2 text-xs whitespace-nowrap transition outline-none focus:outline-none cursor-pointer ${
+                          : `relative w-full flex items-center justify-between gap-2 text-xs whitespace-nowrap transition-all duration-200 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none cursor-pointer ${
                               isActive
                                 ? 'bg-[#F59E0B] text-[#0B1220] font-bold rounded-xl px-3 py-2.5 shadow-[0_2px_10px_rgba(245,158,11,0.35)]'
                                 : 'font-medium text-slate-300 hover:bg-[#162033] hover:text-white rounded-xl px-3 py-2.5'
@@ -445,7 +445,7 @@ export const StaffMobileDrawer: React.FC<{
                         setActiveModule(item.id);
                         onClose();
                       }}
-                      className={`w-full min-h-[42px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs transition-all duration-300 ease-out outline-none focus:outline-none ${
+                      className={`w-full min-h-[42px] flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs transition-all duration-300 ease-out hover:translate-x-0.5 nav-transition outline-none focus:outline-none ${
                         open ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
                       } ${
                         isActive

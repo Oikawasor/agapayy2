@@ -383,24 +383,26 @@ export const SituationLeafletMap: React.FC<SituationLeafletMapProps> = ({
     userLayerRef.current = userGroup;
 
     // Force immediate and deferred invalidateSize so tiles & pins never render blank
-    map.invalidateSize();
-    const t1 = window.setTimeout(() => map.invalidateSize(), 60);
-    const t2 = window.setTimeout(() => map.invalidateSize(), 250);
+    map.invalidateSize({ animate: false });
+    const t1 = window.setTimeout(() => map.invalidateSize({ animate: false }), 60);
+    const t2 = window.setTimeout(() => map.invalidateSize({ animate: false }), 250);
+    const t3 = window.setTimeout(() => map.invalidateSize({ animate: false }), 300);
 
     const handleWindowResize = () => {
-      window.setTimeout(() => map.invalidateSize(), 60);
+      window.setTimeout(() => map.invalidateSize({ animate: false }), 60);
     };
     window.addEventListener('resize', handleWindowResize);
 
     // ResizeObserver ensures Leaflet renders full canvas when containers resize
     const ro = new ResizeObserver(() => {
-      window.setTimeout(() => map.invalidateSize(), 30);
+      window.setTimeout(() => map.invalidateSize({ animate: false }), 30);
     });
     ro.observe(containerRef.current);
 
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearTimeout(t3);
       window.removeEventListener('resize', handleWindowResize);
       ro.disconnect();
       map.remove();
@@ -414,8 +416,12 @@ export const SituationLeafletMap: React.FC<SituationLeafletMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const t = window.setTimeout(() => map.invalidateSize(), 80);
-    return () => window.clearTimeout(t);
+    const t1 = window.setTimeout(() => map.invalidateSize({ animate: false }), 80);
+    const t2 = window.setTimeout(() => map.invalidateSize({ animate: false }), 290);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, [invalidateKey, points.length]);
 
   const onSelectPointRef = useRef(onSelectPoint);

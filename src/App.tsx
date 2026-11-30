@@ -479,7 +479,7 @@ const WorkspaceShell: React.FC = () => {
               ref={mainScrollRef}
               className="flex-1 min-w-0 overflow-y-auto overscroll-contain app-scroll pb-24 md:pb-0"
             >
-              <div className="p-3 sm:p-6 max-w-[1440px] w-full mx-auto">
+              <div key={activeModule} className="p-3 sm:p-6 max-w-[1440px] w-full mx-auto animate-tab-enter">
                 {renderModule()}
               </div>
             </main>
@@ -528,7 +528,7 @@ const WorkspaceShell: React.FC = () => {
                   key={tab.label}
                   type="button"
                   onClick={() => setActiveModule(tab.id)}
-                  className={`relative flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+                  className={`relative flex-1 h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all duration-200 ease-out nav-transition ${
                     isActive ? 'text-[#F59E0B]' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >

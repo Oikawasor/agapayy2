@@ -324,7 +324,7 @@ export const PrivateNotificationsView: React.FC = () => {
                 key={tab}
                 type="button"
                 onClick={() => setDeptFilter(tab)}
-                className={`tactile px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors ${
+                className={`tactile px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all duration-200 ease-out nav-transition ${
                   activeTab
                     ? 'bg-[#F59E0B] text-[#0B1220] border-[#F59E0B]'
                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-[#CBD5E1] dark:border-slate-700 hover:border-[#F59E0B]'
@@ -1662,7 +1662,7 @@ export const AccessControlView: React.FC = () => {
         <button
           type="button"
           onClick={() => setPolicyTab('tiers')}
-          className={`tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+          className={`tactile transition-all duration-200 ease-out nav-transition inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
             policyTab === 'tiers'
               ? 'bg-[#0B1220] text-[#F59E0B] dark:bg-[#F59E0B] dark:text-[#0B1220]'
               : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
@@ -1674,7 +1674,7 @@ export const AccessControlView: React.FC = () => {
         <button
           type="button"
           onClick={() => setPolicyTab('modules')}
-          className={`tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+          className={`tactile transition-all duration-200 ease-out nav-transition inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
             policyTab === 'modules'
               ? 'bg-[#0B1220] text-[#F59E0B] dark:bg-[#F59E0B] dark:text-[#0B1220]'
               : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
@@ -1696,7 +1696,7 @@ export const AccessControlView: React.FC = () => {
                 key={code}
                 type="button"
                 onClick={() => setDivisionFilter(code)}
-                className={`tactile px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+                className={`tactile transition-all duration-200 ease-out nav-transition px-3 py-1.5 text-xs font-semibold rounded-lg border ${
                   divisionFilter === code
                     ? 'bg-[#0B1220] text-[#F59E0B] border-[#0B1220] dark:bg-[#F59E0B] dark:text-[#0B1220]'
                     : 'bg-[#F6F8FA] dark:bg-[#1E293B] text-slate-700 dark:text-slate-300 border-[#CBD5E1] dark:border-slate-700'
@@ -2674,7 +2674,7 @@ export const PersonnelRecordsView: React.FC = () => {
             key={code}
             type="button"
             onClick={() => setDeptFilter(code)}
-            className={`tactile px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+            className={`tactile transition-all duration-200 ease-out nav-transition px-3 py-1.5 text-xs font-semibold rounded-lg border ${
               deptFilter === code
                 ? 'bg-[#0B1220] text-[#F59E0B] border-[#0B1220] dark:bg-[#F59E0B] dark:text-[#0B1220]'
                 : 'bg-[#F6F8FA] dark:bg-[#1E293B] text-slate-700 dark:text-slate-300 border-[#CBD5E1] dark:border-slate-700'
@@ -3123,7 +3123,7 @@ export const StaffDirectoryView: React.FC = () => {
             key={code}
             type="button"
             onClick={() => setDeptFilter(code)}
-            className={`tactile px-3 py-1.5 text-xs font-semibold rounded-lg border ${
+            className={`tactile transition-all duration-200 ease-out nav-transition px-3 py-1.5 text-xs font-semibold rounded-lg border ${
               deptFilter === code
                 ? 'bg-[#0B1220] text-[#F59E0B] border-[#0B1220] dark:bg-[#F59E0B] dark:text-[#0B1220]'
                 : 'bg-[#F6F8FA] dark:bg-[#1E293B] text-slate-700 dark:text-slate-300 border-[#CBD5E1] dark:border-slate-700'
