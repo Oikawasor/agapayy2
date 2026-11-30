@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "AGAPAY — Batangas Disaster Response & Community Resilience",
+  "short_name": "AGAPAY",
+  "description": "Batangas Disaster Response, Evacuation Registry, and Community Resilience Portal with offline shelter cache and store-and-forward incident sync.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0B1220",
+  "background_color": "#E5E9EF",
+  "orientation": "any",
+  "categories": ["utilities", "government", "public-safety"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

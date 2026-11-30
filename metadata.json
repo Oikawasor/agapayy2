@@ -1,0 +1,8 @@
+{
+  "name": "AGAPAY — Batangas Disaster Response & Community Resilience",
+  "description": "Disaster risk management command center and community resilience portal for Batangas and CALABARZON emergency coordination.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
