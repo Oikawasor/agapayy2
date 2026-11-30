@@ -418,6 +418,10 @@ export type ShelterTerrain =
   | 'urban'
   | 'inland';
 
+export type ShelterPhotoSlot = 'exterior' | 'sleeping' | 'medical' | 'utility';
+
+export type ShelterCustomPhotos = Partial<Record<ShelterPhotoSlot, string>>;
+
 export interface EvacuationCenter {
   id: string;
   centerName: string;
@@ -437,6 +441,7 @@ export interface EvacuationCenter {
   lat: number;
   lng: number;
   photoUrl?: string;
+  customPhotos?: ShelterCustomPhotos;
   updatedAt: string;
 }
 

@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { MapPin, LocateFixed, Navigation } from 'lucide-react';
 import { useResilink } from '../context/ResilinkContext';
 import { PHOTO_ASSETS } from '../data/initialData';
+import { generateShelterPhotoDataUrl } from '../utils/shelterPhotos';
 
 export type MapLayerChip =
   | 'All'
@@ -248,7 +249,12 @@ export function useUnifiedMapPoints(options?: {
         tone,
         lat: ec.lat,
         lng: ec.lng,
-        photoUrl: ec.photoUrl || PHOTO_ASSETS.evacCenter,
+        photoUrl:
+          ec.customPhotos?.exterior ||
+          (ec.photoUrl && ec.photoUrl !== PHOTO_ASSETS.evacCenter
+            ? ec.photoUrl
+            : generateShelterPhotoDataUrl(ec, 'exterior')) ||
+          PHOTO_ASSETS.evacCenter,
         details: `${ec.address} · ${ec.facilities}`,
         timestamp: ec.updatedAt,
       });

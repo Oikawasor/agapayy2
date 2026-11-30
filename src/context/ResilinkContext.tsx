@@ -41,6 +41,8 @@ import {
   Resident,
   RoadCondition,
   ShelterArchetype,
+  ShelterCustomPhotos,
+  ShelterPhotoSlot,
   StaffMember,
   StaffNotification,
   StaffSecurityPrefs,
@@ -80,10 +82,69 @@ const LEGACY_SHARED_INCIDENTS_KEY = 'resilink_shared_incidents_v1';
 const GUEST_OFFLINE_OUTBOX_KEY = 'resilink_guest_offline_outbox';
 const STAFF_OFFLINE_OUTBOX_KEY = 'resilink_staff_offline_outbox';
 const OFFLINE_CACHE_KEY = 'resilink_offline_cache_v1';
+const AGAPAY_SHELTER_PHOTOS_KEY = 'agapay_shelters_custom_photos_v1';
 const SYNC_CHANNEL_NAME = 'resilink_sync_channel';
 export const DEVICE_ID_STORAGE_KEY = 'agapay_device_id_v1';
 export const DEVICE_RECEIPTS_STORAGE_KEY = 'agapay_device_receipts_v1';
 const MAX_DEVICE_RECEIPTS = 10;
+
+function sanitizeCustomPhotosMap(raw: unknown): ShelterCustomPhotos | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: ShelterCustomPhotos = {};
+  const slots: ShelterPhotoSlot[] = ['exterior', 'sleeping', 'medical', 'utility'];
+  let count = 0;
+  for (const s of slots) {
+    const val = obj[s];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      out[s] = val.trim();
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function readLocalShelterCustomPhotos(): Record<string, ShelterCustomPhotos> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(AGAPAY_SHELTER_PHOTOS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, ShelterCustomPhotos> = {};
+    for (const [id, map] of Object.entries(parsed as Record<string, unknown>)) {
+      const clean = sanitizeCustomPhotosMap(map);
+      if (clean) out[id] = clean;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalShelterCustomPhotos(map: Record<string, ShelterCustomPhotos>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AGAPAY_SHELTER_PHOTOS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function applyCustomPhotosToCenters(
+  centers: EvacuationCenter[],
+  photoMap: Record<string, ShelterCustomPhotos>
+): EvacuationCenter[] {
+  if (!photoMap || Object.keys(photoMap).length === 0) return centers;
+  return centers.map((c) => {
+    const override = photoMap[c.id];
+    if (!override) return c;
+    return {
+      ...c,
+      customPhotos: { ...(c.customPhotos || {}), ...override },
+    };
+  });
+}
 
 export function getOrCreateDeviceId(): string {
   if (typeof window === 'undefined') return 'device-ssr';
@@ -663,6 +724,7 @@ function firestoreDocToShelter(
         : raw.photoUrl === null
         ? undefined
         : existing?.photoUrl,
+    customPhotos: sanitizeCustomPhotosMap(raw.customPhotos) ?? existing?.customPhotos,
     updatedAt: firestoreTimestampToIso(raw.updatedAt, existing?.updatedAt),
   };
 }
@@ -984,13 +1046,17 @@ function loadInitialState(): PersistedState {
       }
       if (cacheRaw) {
         const cached = JSON.parse(cacheRaw) as Partial<OfflineCacheSnapshot>;
+        const localPhotoMap = readLocalShelterCustomPhotos();
         return {
           ...defaults,
           incidents: initialIncidents,
           notifications: initialNotifications,
-          evacuationCenters: Array.isArray(cached.evacuationCenters) && cached.evacuationCenters.length > 0
-            ? cached.evacuationCenters
-            : defaults.evacuationCenters,
+          evacuationCenters: applyCustomPhotosToCenters(
+            Array.isArray(cached.evacuationCenters) && cached.evacuationCenters.length > 0
+              ? cached.evacuationCenters
+              : defaults.evacuationCenters,
+            localPhotoMap
+          ),
           publicAlerts: Array.isArray(cached.municipalAdvisories)
             ? cached.municipalAdvisories
             : defaults.publicAlerts,
@@ -1003,8 +1069,10 @@ function loadInitialState(): PersistedState {
           roads: Array.isArray(cached.roads) ? cached.roads : defaults.roads,
         };
       }
+      const localPhotoMap = readLocalShelterCustomPhotos();
       return {
         ...defaults,
+        evacuationCenters: applyCustomPhotosToCenters(defaults.evacuationCenters, localPhotoMap),
         incidents: initialIncidents,
         notifications: initialNotifications,
       };
@@ -1097,7 +1165,8 @@ function loadInitialState(): PersistedState {
         });
         const existingIds = new Set(migratedExisting.map((c) => c.id));
         const missingDefaults = INITIAL_EVACUATION_CENTERS.filter((c) => !existingIds.has(c.id));
-        return [...migratedExisting, ...missingDefaults];
+        const localPhotoMap = readLocalShelterCustomPhotos();
+        return applyCustomPhotosToCenters([...migratedExisting, ...missingDefaults], localPhotoMap);
       })(),
       affectedAreas: Array.isArray(parsed.affectedAreas) ? parsed.affectedAreas : defaults.affectedAreas,
       roads: Array.isArray(parsed.roads) ? parsed.roads : defaults.roads,
@@ -1271,6 +1340,11 @@ interface ResilinkContextValue {
   // Evacuation centers
   saveEvacuationCenter: (item: Partial<EvacuationCenter>) => ActionResult;
   deleteEvacuationCenter: (id: string) => void;
+  updateShelterCustomPhoto: (
+    shelterId: string,
+    slot: ShelterPhotoSlot,
+    photoUrl: string | null
+  ) => Promise<ActionResult>;
 
   // Affected areas
   saveAffectedArea: (item: Partial<AffectedArea>) => ActionResult;
@@ -1836,7 +1910,13 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const existingIds = new Set(prev.evacuationCenters.map((c) => c.id));
           const updatedExisting = prev.evacuationCenters
             .filter((c) => !removedIds.has(c.id) && !deletedShelterIdsRef.current.has(c.id))
-            .map((c) => cloudById.get(c.id) ?? c);
+            .map((c) => {
+              const cloud = cloudById.get(c.id);
+              if (!cloud) return c;
+              return c.customPhotos && !cloud.customPhotos
+                ? { ...cloud, customPhotos: c.customPhotos }
+                : cloud;
+            });
           const brandNewCloud = Array.from(cloudById.values()).filter(
             (c) => !existingIds.has(c.id) && !deletedShelterIdsRef.current.has(c.id)
           );
@@ -1848,6 +1928,46 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       },
       (err) => {
         console.warn('[RESILINK] Firestore resilink_shelters listener error:', err);
+      }
+    );
+
+    const unsubAgapayShelterPhotos = onSnapshot(
+      collection(firestore, 'agapay_shelters'),
+      (snapshot) => {
+        if (snapshot.empty) return;
+        const cloudPhotosById = new Map<string, ShelterCustomPhotos | undefined>();
+        snapshot.docs.forEach((docSnap) => {
+          const raw = docSnap.data() as Record<string, unknown>;
+          cloudPhotosById.set(docSnap.id, sanitizeCustomPhotosMap(raw.customPhotos));
+        });
+        const localMap = readLocalShelterCustomPhotos();
+        let localChanged = false;
+        cloudPhotosById.forEach((photos, id) => {
+          if (photos) {
+            localMap[id] = photos;
+            localChanged = true;
+          } else if (localMap[id]) {
+            delete localMap[id];
+            localChanged = true;
+          }
+        });
+        if (localChanged) {
+          writeLocalShelterCustomPhotos(localMap);
+        }
+        setRawState((prev) => ({
+          ...prev,
+          evacuationCenters: prev.evacuationCenters.map((c) => {
+            if (!cloudPhotosById.has(c.id)) return c;
+            const nextPhotos = cloudPhotosById.get(c.id);
+            return {
+              ...c,
+              customPhotos: nextPhotos,
+            };
+          }),
+        }));
+      },
+      (err) => {
+        console.warn('[AGAPAY] Firestore agapay_shelters listener error:', err);
       }
     );
 
@@ -1909,6 +2029,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubIncidents();
       unsubNotifications();
       unsubShelters();
+      unsubAgapayShelterPhotos();
       unsubAdvisories();
     };
   }, []);
@@ -1968,11 +2089,13 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         evacuees: Array.isArray(diskWorkspace?.evacuees)
           ? diskWorkspace.evacuees
           : prev.evacuees,
-        evacuationCenters:
+        evacuationCenters: applyCustomPhotosToCenters(
           Array.isArray(diskWorkspace?.evacuationCenters) &&
-          diskWorkspace.evacuationCenters.length > 0
+            diskWorkspace.evacuationCenters.length > 0
             ? diskWorkspace.evacuationCenters
             : prev.evacuationCenters,
+          readLocalShelterCustomPhotos()
+        ),
         affectedAreas: Array.isArray(diskWorkspace?.affectedAreas)
           ? diskWorkspace.affectedAreas
           : prev.affectedAreas,
@@ -2087,7 +2210,8 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         e.key === UNIFIED_NOTIFICATIONS_KEY ||
         e.key === LEGACY_SHARED_INCIDENTS_KEY ||
         e.key === STORAGE_KEY ||
-        e.key === GUEST_OFFLINE_OUTBOX_KEY
+        e.key === GUEST_OFFLINE_OUTBOX_KEY ||
+        e.key === AGAPAY_SHELTER_PHOTOS_KEY
       ) {
         if (e.key === GUEST_OFFLINE_OUTBOX_KEY) {
           setOfflineOutbox(loadGuestOfflineOutbox());
@@ -3588,6 +3712,66 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
     void deleteShelterFromFirestore(id);
     showToast('Evacuation center deleted', 'info');
+  };
+
+  const updateShelterCustomPhoto: ResilinkContextValue['updateShelterCustomPhoto'] = async (
+    shelterId,
+    slot,
+    photoUrl
+  ) => {
+    const existing = stateRef.current.evacuationCenters.find((x) => x.id === shelterId);
+    if (!existing) return { ok: false, error: 'Evacuation center not found' };
+
+    const trimmed = typeof photoUrl === 'string' ? photoUrl.trim() : '';
+    const nextPhotos: ShelterCustomPhotos = { ...(existing.customPhotos || {}) };
+    if (trimmed) {
+      nextPhotos[slot] = trimmed;
+    } else {
+      delete nextPhotos[slot];
+    }
+    const cleanPhotos = sanitizeCustomPhotosMap(nextPhotos);
+
+    const localMap = readLocalShelterCustomPhotos();
+    if (cleanPhotos) {
+      localMap[shelterId] = cleanPhotos;
+    } else {
+      delete localMap[shelterId];
+    }
+    writeLocalShelterCustomPhotos(localMap);
+
+    const now = nowIso();
+    setState((prev) => ({
+      ...prev,
+      evacuationCenters: prev.evacuationCenters.map((c) =>
+        c.id === shelterId
+          ? {
+              ...c,
+              customPhotos: cleanPhotos,
+              updatedAt: now,
+            }
+          : c
+      ),
+    }));
+    broadcastSync('SHELTER_PHOTO_UPDATED', { shelterId, slot });
+
+    if (isFirebaseConfigured && db && !isOffline) {
+      try {
+        await setDoc(doc(db, 'agapay_shelters', shelterId), {
+          id: shelterId,
+          centerName: existing.centerName,
+          municipality: existing.municipality,
+          customPhotos: cleanPhotos || {},
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.warn('[AGAPAY] Firestore agapay_shelters photo write error:', err);
+        showToast('Saved locally — cloud sync will retry when available', 'info');
+        return { ok: true, id: shelterId };
+      }
+    }
+
+    showToast(trimmed ? 'Real site photo saved & synced' : 'Reverted to architectural photo');
+    return { ok: true, id: shelterId };
   };
 
   // --- AFFECTED AREAS ---
@@ -6713,6 +6897,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteEvacuee,
         saveEvacuationCenter,
         deleteEvacuationCenter,
+        updateShelterCustomPhoto,
         saveAffectedArea,
         deleteAffectedArea,
         saveRoad,
