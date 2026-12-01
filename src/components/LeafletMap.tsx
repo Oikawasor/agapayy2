@@ -307,11 +307,16 @@ export function useUnifiedMapPoints(options?: {
       });
     }
 
-    // Hotlines (mapped to municipal coordinates)
+    // Hotlines (mapped to municipal coordinates with deterministic 2D spread)
     for (const hot of state.hotlines) {
       if (!hot.contactActive) continue;
       const base = MUNICIPALITY_COORDS[hot.serviceCoverage] || [13.95, 121.08];
-      const jitter = (hot.id.charCodeAt(hot.id.length - 1) % 7) * 0.003 - 0.009;
+      let hash = 0;
+      for (let i = 0; i < hot.id.length; i += 1) {
+        hash = (hash * 31 + hot.id.charCodeAt(i)) | 0;
+      }
+      const latJitter = ((Math.abs(hash) % 11) - 5) * 0.0022;
+      const lngJitter = ((Math.abs(hash >> 4) % 11) - 5) * 0.0024;
       points.push({
         id: hot.id,
         chipCategory: 'Hotlines',
@@ -320,8 +325,8 @@ export function useUnifiedMapPoints(options?: {
         municipality: hot.serviceCoverage,
         statusLabel: hot.is24x7Confirmed ? '24/7 Active' : hot.hours,
         tone: 'open',
-        lat: base[0] + jitter,
-        lng: base[1] - jitter,
+        lat: base[0] + latJitter,
+        lng: base[1] + lngJitter,
         photoUrl: PHOTO_ASSETS.evacCenter,
         details: `${hot.officeAddress || hot.serviceCoverage} · ${hot.hours}`,
         timestamp: hot.updatedAt,

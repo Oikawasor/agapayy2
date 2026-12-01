@@ -1246,6 +1246,33 @@ function getDefaultState(): PersistedState {
   };
 }
 
+function mergeHotlinesWithDefaults(savedHotlines: unknown): Hotline[] {
+  if (!Array.isArray(savedHotlines) || savedHotlines.length === 0) {
+    return INITIAL_HOTLINES;
+  }
+  const validSaved = (savedHotlines as Hotline[]).filter(
+    (h) => h && typeof h.id === 'string' && typeof h.serviceName === 'string'
+  );
+  if (validSaved.length === 0) return INITIAL_HOTLINES;
+
+  const migratedSaved = validSaved.map((h) => {
+    if (
+      h.id === 'hot-2' &&
+      h.serviceCoverage === 'Batangas City' &&
+      h.phoneNumber === '043-723-9350'
+    ) {
+      return { ...h, serviceCoverage: 'All Batangas' as const };
+    }
+    return h;
+  });
+
+  const existingIds = new Set(migratedSaved.map((h) => h.id));
+  const missingDefaults = INITIAL_HOTLINES.filter((h) => !existingIds.has(h.id));
+  return missingDefaults.length > 0
+    ? [...migratedSaved, ...missingDefaults]
+    : migratedSaved;
+}
+
 function inferNotificationDepartment(
   n: Partial<StaffNotification>
 ): NotificationTargetDepartment {
@@ -1469,7 +1496,7 @@ function loadInitialState(): PersistedState {
       reliefInventory: Array.isArray(parsed.reliefInventory) ? parsed.reliefInventory : defaults.reliefInventory,
       incomingSupplies: Array.isArray(parsed.incomingSupplies) ? parsed.incomingSupplies : defaults.incomingSupplies,
       reliefDistributions: Array.isArray(parsed.reliefDistributions) ? parsed.reliefDistributions : defaults.reliefDistributions,
-      hotlines: Array.isArray(parsed.hotlines) ? parsed.hotlines : defaults.hotlines,
+      hotlines: mergeHotlinesWithDefaults(parsed.hotlines),
       activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : defaults.activityLogs,
       departments:
         Array.isArray(parsed.departments) && parsed.departments.length > 0
@@ -2520,9 +2547,9 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         reliefDistributions: Array.isArray(diskWorkspace?.reliefDistributions)
           ? diskWorkspace.reliefDistributions
           : prev.reliefDistributions,
-        hotlines: Array.isArray(diskWorkspace?.hotlines)
-          ? diskWorkspace.hotlines
-          : prev.hotlines,
+        hotlines: mergeHotlinesWithDefaults(
+          Array.isArray(diskWorkspace?.hotlines) ? diskWorkspace.hotlines : prev.hotlines
+        ),
         notifications: nextNotifications,
         activityLogs: Array.isArray(diskWorkspace?.activityLogs)
           ? diskWorkspace.activityLogs
@@ -2567,6 +2594,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           reliefInventory: prev.reliefInventory,
           publicAlerts: prev.publicAlerts,
           communityUpdates: prev.communityUpdates,
+          hotlines: prev.hotlines,
           departmentTasks: prev.departmentTasks,
           generatedReports: prev.generatedReports,
           executiveRequests: prev.executiveRequests,
@@ -2586,6 +2614,7 @@ export const ResilinkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           reliefInventory: candidate.reliefInventory,
           publicAlerts: candidate.publicAlerts,
           communityUpdates: candidate.communityUpdates,
+          hotlines: candidate.hotlines,
           departmentTasks: candidate.departmentTasks,
           generatedReports: candidate.generatedReports,
           executiveRequests: candidate.executiveRequests,

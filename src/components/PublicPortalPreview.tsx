@@ -766,9 +766,19 @@ export const PublicPortalPreview: React.FC = () => {
     });
   }, [publishedRoads, roadMuni, roadStatusFilter, roadSearch]);
 
+  // Active hotline counts per LGU (for Browse all 34 cities & municipalities badges)
+  const hotlineCountsByMuni = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const h of state.hotlines) {
+      if (!h.contactActive) continue;
+      counts[h.serviceCoverage] = (counts[h.serviceCoverage] || 0) + 1;
+    }
+    return counts;
+  }, [state.hotlines]);
+
   // Filtered Hotlines
   const filteredHotlines = useMemo(() => {
-    return state.hotlines.filter((h) => {
+    const list = state.hotlines.filter((h) => {
       if (!h.contactActive) return false;
       if (
         hotlineMuni !== 'All Batangas' &&
@@ -779,11 +789,23 @@ export const PublicPortalPreview: React.FC = () => {
       }
       if (hotlineService !== 'All' && h.category !== hotlineService) return false;
       if (hotlineSearch.trim()) {
-        const hay = `${h.serviceName} ${h.phoneNumber} ${h.serviceCoverage} ${h.category}`.toLowerCase();
+        const hay = `${h.serviceName} ${h.phoneNumber} ${h.serviceCoverage} ${h.category} ${h.officeAddress}`.toLowerCase();
         if (!hay.includes(hotlineSearch.trim().toLowerCase())) return false;
       }
       return true;
     });
+    if (hotlineMuni !== 'All Batangas') {
+      return [...list].sort((a, b) => {
+        const rank = (h: typeof a) =>
+          h.serviceCoverage === hotlineMuni
+            ? 0
+            : h.id === 'hot-1' || h.id === 'hot-2'
+            ? 1
+            : 2;
+        return rank(a) - rank(b);
+      });
+    }
+    return list;
   }, [state.hotlines, hotlineMuni, hotlineService, hotlineSearch]);
 
   // Filtered Advisories
@@ -2236,73 +2258,151 @@ export const PublicPortalPreview: React.FC = () => {
                   </button>
                   {lguAccordionOpen && (
                     <div className="px-4 pb-4 pt-2 border-t border-[#CBD5E1] dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
-                      {BATANGAS_MUNICIPALITIES.map((lgu) => (
-                        <button
-                          key={lgu}
-                          type="button"
-                          onClick={() => {
-                            setHotlineMuni(lgu);
-                            showToast(
-                              `Showing ${lgu} & Batangas Provincial PDRRMO (043-723-9350) hotlines`,
-                              'info'
-                            );
-                          }}
-                          className="tactile min-h-[44px] sm:min-h-[34px] text-left px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900/60 text-xs sm:text-[11px] font-medium hover:border-[#F59E0B] truncate"
-                        >
-                          {lgu}
-                        </button>
-                      ))}
+                      {BATANGAS_MUNICIPALITIES.map((lgu) => {
+                        const isSelected = hotlineMuni === lgu;
+                        const count = hotlineCountsByMuni[lgu] ?? 0;
+                        return (
+                          <button
+                            key={lgu}
+                            type="button"
+                            onClick={() => {
+                              setHotlineMuni(lgu);
+                              showToast(
+                                `Showing ${lgu} & Batangas Provincial PDRRMO (043-723-9350) hotlines`,
+                                'info'
+                              );
+                            }}
+                            className={`tactile min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-1.5 text-left px-2.5 py-1.5 rounded-lg border text-xs sm:text-[11px] font-medium transition-colors ${
+                              isSelected
+                                ? 'border-[#F59E0B] bg-[#0B1220] text-[#F59E0B] dark:bg-[#F59E0B] dark:text-[#0B1220] font-bold'
+                                : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-[#F59E0B]'
+                            }`}
+                          >
+                            <span className="truncate">{lgu}</span>
+                            <span
+                              className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold tabular-nums ${
+                                isSelected
+                                  ? 'bg-[#F59E0B]/20 text-[#F59E0B] dark:bg-[#0B1220]/15 dark:text-[#0B1220]'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                {/* Hotlines Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredHotlines.map((h) => (
-                    <div
-                      key={h.id}
-                      className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-4 flex flex-col justify-between gap-3"
+                {/* Active filter count & quick reset */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <span className="font-bold text-[#0F172A] dark:text-slate-100 tabular-nums">
+                      Showing {filteredHotlines.length} active hotline
+                      {filteredHotlines.length === 1 ? '' : 's'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-amber-500/12 text-[#D97706] dark:text-[#F59E0B] font-semibold">
+                      {hotlineMuni === 'All Batangas'
+                        ? 'All 34 Batangas LGUs + Provincial'
+                        : `${hotlineMuni} + Provincial 911/PDRRMO`}
+                    </span>
+                    {hotlineService !== 'All' && (
+                      <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+                        {hotlineService}
+                      </span>
+                    )}
+                  </div>
+                  {(hotlineMuni !== 'All Batangas' ||
+                    hotlineService !== 'All' ||
+                    hotlineSearch.trim().length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHotlineMuni('All Batangas');
+                        setHotlineService('All');
+                        setHotlineSearch('');
+                      }}
+                      className="tactile min-h-[36px] px-3 py-1 rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#F59E0B]"
                     >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                          <span className="px-2 py-0.5 rounded bg-amber-500/12 text-[#D97706] dark:text-[#F59E0B]">
-                            {h.category}
-                          </span>
-                          <span>{h.serviceCoverage}</span>
-                        </div>
-                        <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
-                          {h.serviceName}
-                        </div>
-                        <div className="text-2xl font-extrabold font-mono text-[#D97706] dark:text-[#F59E0B] tabular-nums">
-                          {h.phoneNumber}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {h.hours} · {h.officeAddress}
-                        </div>
-                      </div>
-                      <div className="flex gap-2 pt-1">
-                        <a
-                          href={`tel:${h.phoneNumber}`}
-                          className="tactile flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-[#F59E0B] text-[#0B1220]"
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                          <span>Call this number</span>
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(h.phoneNumber);
-                            showToast(`Copied ${h.phoneNumber}`, 'info');
-                          }}
-                          className="tactile min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800"
-                          aria-label="Copy phone number"
-                        >
-                          <Copy className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                      Reset filters
+                    </button>
+                  )}
                 </div>
+
+                {/* Hotlines Cards Grid */}
+                {filteredHotlines.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-8 text-center space-y-2">
+                    <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                      No matching emergency hotlines found
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Try clearing your search or switching back to All Batangas. For immediate emergencies, dial 911 or Batangas PDRRMO (043-723-9350).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHotlineMuni('All Batangas');
+                        setHotlineService('All');
+                        setHotlineSearch('');
+                      }}
+                      className="tactile inline-flex items-center justify-center px-4 py-2 text-xs font-bold rounded-lg bg-[#F59E0B] text-[#0B1220]"
+                    >
+                      Show all Batangas hotlines
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredHotlines.map((h) => {
+                      const dialTarget = h.phoneNumber.split('/')[0].trim();
+                      return (
+                        <div
+                          key={h.id}
+                          className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-4 flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/12 text-[#D97706] dark:text-[#F59E0B]">
+                                {h.category}
+                              </span>
+                              <span>{h.serviceCoverage}</span>
+                            </div>
+                            <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                              {h.serviceName}
+                            </div>
+                            <div className="text-2xl font-extrabold font-mono text-[#D97706] dark:text-[#F59E0B] tabular-nums">
+                              {h.phoneNumber}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              {h.hours} · {h.officeAddress}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <a
+                              href={`tel:${dialTarget}`}
+                              className="tactile flex-1 min-w-[130px] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-[#F59E0B] text-[#0B1220]"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>Call this number</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(h.phoneNumber);
+                                showToast(`Copied ${h.phoneNumber}`, 'info');
+                              }}
+                              className="tactile min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-100 hover:border-[#F59E0B]"
+                              aria-label={`Copy phone number ${h.phoneNumber}`}
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy number</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
