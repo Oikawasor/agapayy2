@@ -253,7 +253,7 @@ export const PublicPortalPreview: React.FC = () => {
   const [hotlineMuni, setHotlineMuni] = useState('All Batangas');
   const [hotlineService, setHotlineService] = useState('All');
   const [lguAccordionOpen, setLguAccordionOpen] = useState(false);
-  const HOTLINES_PER_PAGE = 10;
+  const HOTLINES_PER_PAGE = 5;
   const [hotlinePage, setHotlinePage] = useState(1);
 
   // Advisories filter
