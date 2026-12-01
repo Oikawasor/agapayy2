@@ -871,7 +871,7 @@ export const DisasterIncidentsView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-disaster-incidents.csv',
+      'agapay-disaster-incidents.csv',
       ['Tracking Code', 'Incident Title', 'Area', 'Municipality', 'Category', 'Alert Level', 'Status', 'Verified By Staff', 'Assigned Team', 'Reporter Update', 'Updated'],
       filtered.map((i) => [
         i.trackingCode,
@@ -890,7 +890,7 @@ export const DisasterIncidentsView: React.FC = () => {
     recordAudit({
       module: 'Disaster incidents',
       action: 'Exported CSV',
-      recordTitle: 'resilink-disaster-incidents.csv',
+      recordTitle: 'agapay-disaster-incidents.csv',
       summary: `Exported ${filtered.length} incident records to CSV.`,
     });
     showToast('Exported disaster incidents CSV');
@@ -2052,7 +2052,7 @@ export const FloodMonitoringView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-flood-stations.csv',
+      'agapay-flood-stations.csv',
       ['Station Name', 'Area', 'Municipality', 'Water Level (ft)', 'Alert Level', 'Reading Source', 'Measurement Type', 'Verified', 'Observation Time'],
       filtered.map((s) => [
         s.stationName,
@@ -2069,7 +2069,7 @@ export const FloodMonitoringView: React.FC = () => {
     recordAudit({
       module: 'Flood monitoring',
       action: 'Exported CSV',
-      recordTitle: 'resilink-flood-stations.csv',
+      recordTitle: 'agapay-flood-stations.csv',
       summary: `Exported ${filtered.length} flood station readings to CSV.`,
     });
     showToast('Exported flood monitoring CSV');

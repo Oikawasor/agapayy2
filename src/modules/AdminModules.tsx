@@ -236,7 +236,7 @@ export const PrivateNotificationsView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-staff-notifications.csv',
+      'agapay-staff-notifications.csv',
       ['Title', 'Target Department', 'Priority', 'Status', 'Category', 'Municipality', 'Message', 'Last Update'],
       filtered.map((n) => [
         n.title,
@@ -252,7 +252,7 @@ export const PrivateNotificationsView: React.FC = () => {
     recordAudit({
       module: 'Staff notifications',
       action: 'Exported CSV',
-      recordTitle: 'resilink-staff-notifications.csv',
+      recordTitle: 'agapay-staff-notifications.csv',
       summary: `Exported ${filtered.length} scoped staff notifications.`,
     });
     showToast('Exported staff notifications CSV');
@@ -1070,7 +1070,7 @@ export const SecurityAccessView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-user-staff-roster.csv',
+      'agapay-user-staff-roster.csv',
       ['Staff Member', 'Division', 'Role Tier', 'Position', 'Username', 'Email', 'Account Status', 'Duty Status'],
       filtered.map((s) => [
         s.fullName,
@@ -1086,7 +1086,7 @@ export const SecurityAccessView: React.FC = () => {
     recordAudit({
       module: 'User & staff management',
       action: 'Exported CSV',
-      recordTitle: 'resilink-user-staff-roster.csv',
+      recordTitle: 'agapay-user-staff-roster.csv',
       summary: `Exported ${filtered.length} division staff accounts.`,
     });
     showToast('Exported user & staff roster CSV');
@@ -1614,7 +1614,7 @@ export const AccessControlView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-rbac-permission-matrix.csv',
+      'agapay-rbac-permission-matrix.csv',
       ['Division', 'Module', 'Department Head', 'Department Staff', 'Executive Director'],
       visibleRows.map((row) => {
         const div = row.department as Exclude<DepartmentId, 'EXEC'>;
@@ -1630,7 +1630,7 @@ export const AccessControlView: React.FC = () => {
     recordAudit({
       module: 'Access control',
       action: 'Exported CSV',
-      recordTitle: 'resilink-rbac-permission-matrix.csv',
+      recordTitle: 'agapay-rbac-permission-matrix.csv',
       summary: `Exported ${visibleRows.length} 5-division permission matrix rules.`,
     });
     showToast('Exported RBAC permission matrix CSV');
@@ -1979,7 +1979,7 @@ export const DepartmentManagementView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-organizational-departments.csv',
+      'agapay-organizational-departments.csv',
       ['Division', 'Code', 'Name', 'Department Head', 'Headcount', 'Active Tasks', 'Responsibility'],
       state.departments.map((d) => {
         const heads = state.staffMembers
@@ -2009,7 +2009,7 @@ export const DepartmentManagementView: React.FC = () => {
     recordAudit({
       module: 'Departments & leadership',
       action: 'Exported CSV',
-      recordTitle: 'resilink-organizational-departments.csv',
+      recordTitle: 'agapay-organizational-departments.csv',
       summary: 'Exported organizational department & leadership summary.',
     });
     showToast('Exported organizational structure CSV');
@@ -2623,7 +2623,7 @@ export const PersonnelRecordsView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-personnel-records.csv',
+      'agapay-personnel-records.csv',
       ['Name', 'Division', 'Role', 'Position', 'Phone', 'Email', 'Shift', 'Deployment Status'],
       filtered.map((s) => [
         s.fullName,
@@ -2639,7 +2639,7 @@ export const PersonnelRecordsView: React.FC = () => {
     recordAudit({
       module: 'Personnel records',
       action: 'Exported CSV',
-      recordTitle: 'resilink-personnel-records.csv',
+      recordTitle: 'agapay-personnel-records.csv',
       summary: `Exported ${filtered.length} HR personnel records.`,
     });
     showToast('Exported personnel records CSV');
@@ -3073,7 +3073,7 @@ export const StaffDirectoryView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-staff-directory.csv',
+      'agapay-staff-directory.csv',
       ['Full Name', 'Division', 'Role Tier', 'Position', 'Phone', 'Email', 'Deployment Status'],
       filtered.map((s) => [
         s.fullName,
@@ -3088,7 +3088,7 @@ export const StaffDirectoryView: React.FC = () => {
     recordAudit({
       module: 'Staff directory',
       action: 'Exported CSV',
-      recordTitle: 'resilink-staff-directory.csv',
+      recordTitle: 'agapay-staff-directory.csv',
       summary: `Exported ${filtered.length} staff directory contacts.`,
     });
     showToast('Exported staff directory CSV');
@@ -3383,7 +3383,7 @@ export const ActivityLogView: React.FC = () => {
 
   const handleExport = () => {
     downloadCsvFile(
-      'resilink-system-monitoring-log.csv',
+      'agapay-system-monitoring-log.csv',
       ['Timestamp', 'Division', 'Actor', 'Role', 'Module', 'Action', 'Record', 'Summary'],
       filtered.map((l) => [
         l.timestamp,
@@ -3399,7 +3399,7 @@ export const ActivityLogView: React.FC = () => {
     recordAudit({
       module: 'System monitoring',
       action: 'Exported CSV',
-      recordTitle: 'resilink-system-monitoring-log.csv',
+      recordTitle: 'agapay-system-monitoring-log.csv',
       summary: `Exported ${filtered.length} audit trail entries.`,
     });
     showToast('Exported system monitoring log CSV');

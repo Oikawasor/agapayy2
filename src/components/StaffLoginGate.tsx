@@ -269,7 +269,7 @@ export const StaffLoginGate: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-lg font-extrabold tracking-tight text-white">
-                      RESI<span className="text-[#F59E0B]">LINK</span>
+                      AGA<span className="text-[#F59E0B]">PAY</span>
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#F59E0B] text-[10px] font-bold tracking-wider uppercase whitespace-nowrap">
                       5-Division Command Portal
