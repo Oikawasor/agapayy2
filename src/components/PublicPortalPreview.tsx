@@ -248,11 +248,13 @@ export const PublicPortalPreview: React.FC = () => {
   const [roadMuni, setRoadMuni] = useState('All Batangas');
   const [roadStatusFilter, setRoadStatusFilter] = useState('All');
 
-  // Hotlines filters
+  // Hotlines filters & pagination
   const [hotlineSearch, setHotlineSearch] = useState('');
   const [hotlineMuni, setHotlineMuni] = useState('All Batangas');
   const [hotlineService, setHotlineService] = useState('All');
   const [lguAccordionOpen, setLguAccordionOpen] = useState(false);
+  const HOTLINES_PER_PAGE = 10;
+  const [hotlinePage, setHotlinePage] = useState(1);
 
   // Advisories filter
   const [advisoryFilter, setAdvisoryFilter] = useState<'All' | 'Watch' | 'Closed' | 'Open'>('All');
@@ -808,6 +810,33 @@ export const PublicPortalPreview: React.FC = () => {
     return list;
   }, [state.hotlines, hotlineMuni, hotlineService, hotlineSearch]);
 
+  useEffect(() => {
+    setHotlinePage(1);
+  }, [hotlineMuni, hotlineService, hotlineSearch, activePublicModule]);
+
+  const totalHotlinePages = Math.max(1, Math.ceil(filteredHotlines.length / HOTLINES_PER_PAGE));
+  const currentHotlinePage = Math.min(hotlinePage, totalHotlinePages);
+  const hotlineStartIndex =
+    filteredHotlines.length === 0 ? 0 : (currentHotlinePage - 1) * HOTLINES_PER_PAGE + 1;
+  const hotlineEndIndex = Math.min(
+    currentHotlinePage * HOTLINES_PER_PAGE,
+    filteredHotlines.length
+  );
+  const paginatedHotlines = useMemo(
+    () =>
+      filteredHotlines.slice(
+        (currentHotlinePage - 1) * HOTLINES_PER_PAGE,
+        currentHotlinePage * HOTLINES_PER_PAGE
+      ),
+    [filteredHotlines, currentHotlinePage]
+  );
+
+  const goToHotlinePage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalHotlinePages, nextPage));
+    setHotlinePage(clamped);
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   // Filtered Advisories
   const filteredAdvisories = useMemo(() => {
     if (advisoryFilter === 'All') return combinedAdvisories;
@@ -1230,7 +1259,7 @@ export const PublicPortalPreview: React.FC = () => {
         {/* Independent Scrollable Guest Content */}
         <main
           ref={mainScrollRef}
-          className="flex-1 min-w-0 overflow-y-auto overscroll-contain app-scroll pb-24 md:pb-0"
+          className="flex-1 min-w-0 overflow-y-auto overscroll-contain app-scroll pb-28 md:pb-6"
         >
           <div
             key={activePublicModule}
@@ -2239,23 +2268,43 @@ export const PublicPortalPreview: React.FC = () => {
 
                 {/* Browse all 34 cities & municipalities Accordion */}
                 <div className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setLguAccordionOpen((o) => !o)}
-                    className="w-full min-h-[44px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#D97706] dark:text-[#F59E0B] hover:bg-white/60 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="inline-flex items-center gap-2">
+                  <div className="w-full min-h-[44px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-white/40 dark:hover:bg-slate-800/40 transition-colors">
+                    <button
+                      type="button"
+                      onClick={() => setLguAccordionOpen((o) => !o)}
+                      aria-expanded={lguAccordionOpen}
+                      className="inline-flex flex-wrap items-center gap-2 text-xs font-bold text-[#D97706] dark:text-[#F59E0B] text-left cursor-pointer"
+                    >
                       {lguAccordionOpen ? (
-                        <ChevronDown className="w-4 h-4" />
+                        <ChevronDown className="w-4 h-4 shrink-0" />
                       ) : (
-                        <ChevronRight className="w-4 h-4" />
+                        <ChevronRight className="w-4 h-4 shrink-0" />
                       )}
                       <span>Browse all 34 cities &amp; municipalities</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      Provincial PDRRMO 043-723-9350
-                    </span>
-                  </button>
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-[#D97706] dark:text-[#F59E0B]">
+                        {hotlineMuni}
+                      </span>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hotlineMuni !== 'All Batangas' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHotlineMuni('All Batangas');
+                            setHotlineSearch('');
+                            showToast('Reset to All Batangas emergency hotlines', 'info');
+                          }}
+                          className="tactile px-2.5 py-1 rounded-md border border-[#F59E0B]/50 bg-amber-500/10 text-[11px] font-bold text-[#D97706] dark:text-[#F59E0B] hover:bg-amber-500/20"
+                        >
+                          Reset to All Batangas
+                        </button>
+                      )}
+                      <span className="font-mono text-[11px] text-slate-500">
+                        Provincial PDRRMO 043-723-9350
+                      </span>
+                    </div>
+                  </div>
                   {lguAccordionOpen && (
                     <div className="px-4 pb-4 pt-2 border-t border-[#CBD5E1] dark:border-slate-700 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
                       {BATANGAS_MUNICIPALITIES.map((lgu) => {
@@ -2265,8 +2314,11 @@ export const PublicPortalPreview: React.FC = () => {
                           <button
                             key={lgu}
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
+                              e.stopPropagation();
                               setHotlineMuni(lgu);
+                              setHotlineSearch('');
+                              setLguAccordionOpen(false);
                               showToast(
                                 `Showing ${lgu} & Batangas Provincial PDRRMO (043-723-9350) hotlines`,
                                 'info'
@@ -2274,7 +2326,7 @@ export const PublicPortalPreview: React.FC = () => {
                             }}
                             className={`tactile min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-1.5 text-left px-2.5 py-1.5 rounded-lg border text-xs sm:text-[11px] font-medium transition-colors ${
                               isSelected
-                                ? 'border-[#F59E0B] bg-[#0B1220] text-[#F59E0B] dark:bg-[#F59E0B] dark:text-[#0B1220] font-bold'
+                                ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#D97706] dark:bg-[#F59E0B] dark:text-[#0B1220] font-bold ring-1 ring-[#F59E0B]/60'
                                 : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900/60 hover:border-[#F59E0B]'
                             }`}
                           >
@@ -2282,7 +2334,7 @@ export const PublicPortalPreview: React.FC = () => {
                             <span
                               className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold tabular-nums ${
                                 isSelected
-                                  ? 'bg-[#F59E0B]/20 text-[#F59E0B] dark:bg-[#0B1220]/15 dark:text-[#0B1220]'
+                                  ? 'bg-[#F59E0B] text-[#0B1220] dark:bg-[#0B1220]/15 dark:text-[#0B1220]'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                               }`}
                             >
@@ -2352,56 +2404,97 @@ export const PublicPortalPreview: React.FC = () => {
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {filteredHotlines.map((h) => {
-                      const dialTarget = h.phoneNumber.split('/')[0].trim();
-                      return (
-                        <div
-                          key={h.id}
-                          className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-4 flex flex-col justify-between gap-3"
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {paginatedHotlines.map((h) => {
+                        const dialTarget = h.phoneNumber.split('/')[0].trim();
+                        return (
+                          <div
+                            key={h.id}
+                            className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-4 flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                                <span className="px-2 py-0.5 rounded bg-amber-500/12 text-[#D97706] dark:text-[#F59E0B]">
+                                  {h.category}
+                                </span>
+                                <span>{h.serviceCoverage}</span>
+                              </div>
+                              <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
+                                {h.serviceName}
+                              </div>
+                              <div className="text-2xl font-extrabold font-mono text-[#D97706] dark:text-[#F59E0B] tabular-nums">
+                                {h.phoneNumber}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {h.hours} · {h.officeAddress}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <a
+                                href={`tel:${dialTarget}`}
+                                className="tactile flex-1 min-w-[130px] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-[#F59E0B] text-[#0B1220]"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>Call this number</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(h.phoneNumber);
+                                  showToast(`Copied ${h.phoneNumber}`, 'info');
+                                }}
+                                className="tactile min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-100 hover:border-[#F59E0B]"
+                                aria-label={`Copy phone number ${h.phoneNumber}`}
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy number</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Hotlines Pagination Bar */}
+                    <div className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                      <div className="text-xs font-medium text-slate-600 dark:text-slate-300 text-center sm:text-left tabular-nums">
+                        Showing {hotlineStartIndex}–{hotlineEndIndex} of {filteredHotlines.length} hotlines · Page{' '}
+                        {currentHotlinePage} of {totalHotlinePages}
+                      </div>
+                      <div className="flex items-center justify-center gap-2 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          disabled={currentHotlinePage <= 1}
+                          onClick={() => goToHotlinePage(currentHotlinePage - 1)}
+                          className={`tactile min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                            currentHotlinePage <= 1
+                              ? 'border-[#CBD5E1]/60 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/40 text-slate-400 dark:text-slate-600 cursor-not-allowed'
+                              : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-100 hover:border-[#F59E0B]'
+                          }`}
                         >
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                              <span className="px-2 py-0.5 rounded bg-amber-500/12 text-[#D97706] dark:text-[#F59E0B]">
-                                {h.category}
-                              </span>
-                              <span>{h.serviceCoverage}</span>
-                            </div>
-                            <div className="text-sm font-bold text-[#0F172A] dark:text-slate-100">
-                              {h.serviceName}
-                            </div>
-                            <div className="text-2xl font-extrabold font-mono text-[#D97706] dark:text-[#F59E0B] tabular-nums">
-                              {h.phoneNumber}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {h.hours} · {h.officeAddress}
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            <a
-                              href={`tel:${dialTarget}`}
-                              className="tactile flex-1 min-w-[130px] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-[#F59E0B] text-[#0B1220]"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                              <span>Call this number</span>
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(h.phoneNumber);
-                                showToast(`Copied ${h.phoneNumber}`, 'info');
-                              }}
-                              className="tactile min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-100 hover:border-[#F59E0B]"
-                              aria-label={`Copy phone number ${h.phoneNumber}`}
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copy number</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                          <ChevronLeft className="w-4 h-4" />
+                          <span>Previous</span>
+                        </button>
+                        <span className="px-2.5 text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums">
+                          Page {currentHotlinePage} / {totalHotlinePages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={currentHotlinePage >= totalHotlinePages}
+                          onClick={() => goToHotlinePage(currentHotlinePage + 1)}
+                          className={`tactile min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs rounded-lg transition-colors ${
+                            currentHotlinePage >= totalHotlinePages
+                              ? 'border border-[#CBD5E1]/60 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/40 text-slate-400 dark:text-slate-600 font-semibold cursor-not-allowed'
+                              : 'bg-[#F59E0B] text-[#0B1220] font-bold hover:bg-amber-400'
+                          }`}
+                        >
+                          <span>Next page</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
             )}

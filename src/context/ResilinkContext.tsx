@@ -1255,13 +1255,19 @@ function mergeHotlinesWithDefaults(savedHotlines: unknown): Hotline[] {
   );
   if (validSaved.length === 0) return INITIAL_HOTLINES;
 
+  const defaultById = new Map(INITIAL_HOTLINES.map((h) => [h.id, h]));
+
   const migratedSaved = validSaved.map((h) => {
+    const def = defaultById.get(h.id);
     if (
       h.id === 'hot-2' &&
       h.serviceCoverage === 'Batangas City' &&
       h.phoneNumber === '043-723-9350'
     ) {
       return { ...h, serviceCoverage: 'All Batangas' as const };
+    }
+    if (def && h.updatedAt === '2026-11-20T06:00:00+08:00') {
+      return def;
     }
     return h;
   });
