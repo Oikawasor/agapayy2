@@ -832,9 +832,7 @@ export const PublicPortalPreview: React.FC = () => {
   );
 
   const goToHotlinePage = (nextPage: number) => {
-    const clamped = Math.max(1, Math.min(totalHotlinePages, nextPage));
-    setHotlinePage(clamped);
-    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setHotlinePage(Math.min(Math.max(1, nextPage), totalHotlinePages));
   };
 
   // Filtered Advisories
@@ -2405,7 +2403,10 @@ export const PublicPortalPreview: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div
+                      className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 min-h-[820px] md:min-h-[380px] content-start"
+                      style={{ overflowAnchor: 'none' }}
+                    >
                       {paginatedHotlines.map((h) => {
                         const dialTarget = h.phoneNumber.split('/')[0].trim();
                         return (
@@ -2457,7 +2458,10 @@ export const PublicPortalPreview: React.FC = () => {
                     </div>
 
                     {/* Hotlines Pagination Bar */}
-                    <div className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <div
+                      className="rounded-xl border border-[#CBD5E1] dark:border-slate-700 bg-[#F6F8FA] dark:bg-[#1E293B] p-3 flex flex-col sm:flex-row items-center justify-between gap-3"
+                      style={{ overflowAnchor: 'none' }}
+                    >
                       <div className="text-xs font-medium text-slate-600 dark:text-slate-300 text-center sm:text-left tabular-nums">
                         Showing {hotlineStartIndex}–{hotlineEndIndex} of {filteredHotlines.length} hotlines · Page{' '}
                         {currentHotlinePage} of {totalHotlinePages}
@@ -2466,7 +2470,10 @@ export const PublicPortalPreview: React.FC = () => {
                         <button
                           type="button"
                           disabled={currentHotlinePage <= 1}
-                          onClick={() => goToHotlinePage(currentHotlinePage - 1)}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            goToHotlinePage(currentHotlinePage - 1);
+                          }}
                           className={`tactile min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border transition-colors ${
                             currentHotlinePage <= 1
                               ? 'border-[#CBD5E1]/60 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/40 text-slate-400 dark:text-slate-600 cursor-not-allowed'
@@ -2482,7 +2489,10 @@ export const PublicPortalPreview: React.FC = () => {
                         <button
                           type="button"
                           disabled={currentHotlinePage >= totalHotlinePages}
-                          onClick={() => goToHotlinePage(currentHotlinePage + 1)}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            goToHotlinePage(currentHotlinePage + 1);
+                          }}
                           className={`tactile min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs rounded-lg transition-colors ${
                             currentHotlinePage >= totalHotlinePages
                               ? 'border border-[#CBD5E1]/60 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/40 text-slate-400 dark:text-slate-600 font-semibold cursor-not-allowed'
